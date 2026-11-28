@@ -2,9 +2,11 @@
 
 namespace Modules\Users\Providers;
 
+use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Modules\Users\Console\GrantAdminCommand;
+use Modules\Users\Http\Middleware\RequireChannel;
 
 class UsersServiceProvider extends ServiceProvider
 {
@@ -26,6 +28,7 @@ class UsersServiceProvider extends ServiceProvider
         });
 
         $this->registerCommands();
+        $this->registerMiddlewareAliases();
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
     }
@@ -48,5 +51,9 @@ class UsersServiceProvider extends ServiceProvider
         $this->commands([
             GrantAdminCommand::class,
         ]);
+    }
+
+    protected function registerMiddlewareAliases() {
+        $this->app->make(Router::class)->aliasMiddleware('channel', RequireChannel::class);
     }
 }

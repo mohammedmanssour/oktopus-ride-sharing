@@ -51,6 +51,26 @@ class AttemptLoginTest extends TestCase
     }
 
     #[Test]
+    public function a_token_login_issues_a_token_bound_to_the_user_app_only(): void
+    {
+        $user = User::factory()->create();
+
+        $token = AttemptLogin::make()->handle($this->loginData($user, fromFrontend: false));
+
+        $this->assertSame(['user-app'], $token->accessToken->abilities);
+    }
+
+    #[Test]
+    public function a_session_login_binds_the_session_to_the_user_app(): void
+    {
+        $user = User::factory()->create();
+
+        AttemptLogin::make()->handle($this->loginData($user, fromFrontend: true));
+
+        $this->assertSame('user-app', session('channel'));
+    }
+
+    #[Test]
     public function user_can_not_login_because_of_too_many_requests()
     {
         $this->expectException(ValidationException::class);
@@ -85,5 +105,15 @@ class AttemptLoginTest extends TestCase
         ]);
 
         AttemptLogin::make()->handle($data);
+    }
+
+    private function loginData(User $user, bool $fromFrontend): LoginData
+    {
+        return LoginData::fromArray([
+            'fromFrontend' => $fromFrontend,
+            'ip' => fake()->ipv4(),
+            'email' => $user->email,
+            'password' => 'password',
+        ]);
     }
 }

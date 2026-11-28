@@ -4,8 +4,10 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\HasTestUser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -21,6 +23,30 @@ class UsersControllerTest extends TestCase
         $this->get(route('me'))
             ->assertOk()
             ->assertHttpResource($this->user(), User::trnasformer());
+    }
+
+    #[Test]
+    #[DataProvider('channels')]
+    public function a_token_from_any_channel_can_read_the_user(Channel $channel): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('app', [$channel->value]);
+
+        $this->withToken($token->plainTextToken)
+            ->getJson(route('me'))
+            ->assertOk()
+            ->assertJsonPath('data.id', $user->id);
+    }
+
+    /**
+     * @return array<string, array{Channel}>
+     */
+    public static function channels(): array
+    {
+        return array_combine(
+            array_map(fn (Channel $channel) => $channel->value, Channel::cases()),
+            array_map(fn (Channel $channel) => [$channel], Channel::cases()),
+        );
     }
 
     #[Test]

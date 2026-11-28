@@ -13,6 +13,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Users\Concerns\AuthenticatesUser;
 use Modules\Users\Data\LoginData;
+use Modules\Users\Enums\Channel;
 
 class AttemptLogin
 {
@@ -38,7 +39,7 @@ class AttemptLogin
 
         $this->reset();
 
-        return $this->authenticate(Auth::user(), $this->data->fromFrontend);
+        return $this->authenticate(Auth::user(), Channel::UserApp, $this->data->fromFrontend);
     }
 
     private function attempt(): bool

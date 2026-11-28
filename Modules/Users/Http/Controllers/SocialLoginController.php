@@ -6,9 +6,8 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Auth;
 use Laravel\Socialite\Facades\Socialite;
-use Modules\Users\Actions\RegisterSocialUser;
+use Modules\Users\Actions\LoginSocialUser;
 
 class SocialLoginController extends Controller
 {
@@ -38,9 +37,7 @@ class SocialLoginController extends Controller
     {
         $user = Socialite::driver($request->provider)->stateless()->user();
 
-        $model = RegisterSocialUser::make()->handle($user, $request->provider);
-
-        Auth::login($model);
+        LoginSocialUser::make()->handle($user, $request->provider);
 
         return redirect(config('users.dashboard_url'));
     }
