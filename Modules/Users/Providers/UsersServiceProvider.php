@@ -4,6 +4,7 @@ namespace Modules\Users\Providers;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Modules\Users\Console\GrantAdminCommand;
 
 class UsersServiceProvider extends ServiceProvider
 {
@@ -24,6 +25,7 @@ class UsersServiceProvider extends ServiceProvider
                 : $rule;
         });
 
+        $this->registerCommands();
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
     }
@@ -35,5 +37,16 @@ class UsersServiceProvider extends ServiceProvider
     {
         $this->app->register(EventServiceProvider::class);
         $this->app->register(RouteServiceProvider::class);
+    }
+
+    protected function registerCommands(): void
+    {
+        if (! $this->app->runningInConsole()) {
+            return;
+        }
+
+        $this->commands([
+            GrantAdminCommand::class,
+        ]);
     }
 }
