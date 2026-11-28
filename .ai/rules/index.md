@@ -8,4 +8,5 @@ Before planning or editing, find the row whose globs match the file's path and r
 | **/Http/Controllers/** | .ai/rules/controllers.md |
 | **/migrations/** | .ai/rules/migrations.md |
 | **/Http/Requests/** | .ai/rules/requests.md |
+| **/routes/** | .ai/rules/routes.md |
 | **/*RequestTest.php | .ai/rules/testing.md |

@@ -7,12 +7,14 @@ use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class GrantAdminControllerTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase,
+        StartsNextRequest;
 
     #[Test]
     public function an_admin_on_the_admin_panel_grants_admin_to_a_rider(): void
@@ -93,15 +95,6 @@ class GrantAdminControllerTest extends TestCase
         $this->withToken($riderToken)
             ->putJson(route('admin.users.roles.admin.grant', $this->userWithRole(Role::Rider)))
             ->assertOk();
-    }
-
-    /**
-     * The test app keeps the user the Sanctum guard resolved on the previous request,
-     * so a second request would run as that user. Drop the guards, as a real request does.
-     */
-    private function startNextRequest(): void
-    {
-        $this->app['auth']->forgetGuards();
     }
 
     private function userWithRole(Role $role): User

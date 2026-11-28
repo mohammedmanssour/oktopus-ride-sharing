@@ -10,13 +10,15 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class AdminLoginControllerTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase,
+        StartsNextRequest;
 
     private const array FROM_FRONTEND = ['Referer' => 'http://localhost'];
 
@@ -118,16 +120,6 @@ class AdminLoginControllerTest extends TestCase
             UserLoggedIn::class,
             fn (UserLoggedIn $event) => $event->user->is($admin) && $event->channel === Channel::AdminPanel,
         );
-    }
-
-    /**
-     * The test app keeps the login's session and resolved guards for the next request,
-     * so the token would never be read. A token client sends neither; drop both.
-     */
-    private function startNextRequest(): void
-    {
-        $this->flushSession();
-        $this->app['auth']->forgetGuards();
     }
 
     private function userWithRole(Role $role): User

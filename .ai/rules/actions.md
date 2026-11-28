@@ -6,7 +6,7 @@ paths:
 # Actions
 
 ## Actions accept and return Data objects
-Actions speak Data objects, not arrays and not Requests. An input payload reaches `handle()` as a Data object (built with the `MohammedManssour\DTO\Concerns\AsDTO` trait), and `handle()` returns a Data object or a model — never a raw array, and never the `Request`. Models and simple values are passed directly; see [[pass-models-and-simple-values-directly-data-objects-are-for-payloads]].
+Actions speak Data objects, not arrays and not Requests. An input payload reaches `handle()` as a Data object (built with the `MohammedManssour\DTO\Concerns\AsDTO` trait), and `handle()` returns a Data object, a model, or a framework value object such as Sanctum's `NewAccessToken` — never a raw array, and never the `Request`. Models and simple values are passed directly; see [[pass-models-and-simple-values-directly-data-objects-are-for-payloads]].
 
 ```php
 class CreateProduct

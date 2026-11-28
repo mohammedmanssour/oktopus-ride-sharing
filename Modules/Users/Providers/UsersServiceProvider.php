@@ -7,6 +7,8 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Modules\Users\Console\GrantAdminCommand;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
 use Modules\Users\Http\Middleware\RequireChannel;
 use Modules\Users\Mixins\RequestMixin;
 use Spatie\Permission\Middleware\RoleMiddleware;
@@ -32,6 +34,7 @@ class UsersServiceProvider extends ServiceProvider
 
         $this->registerCommands();
         $this->registerMiddlewareAliases();
+        $this->registerAdminPanelMiddlewareGroup();
         Request::mixin(new RequestMixin);
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
@@ -62,5 +65,17 @@ class UsersServiceProvider extends ServiceProvider
         $router = $this->app->make(Router::class);
         $router->aliasMiddleware('channel', RequireChannel::class);
         $router->aliasMiddleware('role', RoleMiddleware::class);
+    }
+
+    /**
+     * Every admin route needs all three: a credential, issued for the admin panel, held by an admin.
+     */
+    protected function registerAdminPanelMiddlewareGroup(): void
+    {
+        $this->app->make(Router::class)->middlewareGroup(Channel::AdminPanel->value, [
+            'auth:sanctum',
+            'channel:'.Channel::AdminPanel->value,
+            'role:'.Role::Admin->value.',sanctum',
+        ]);
     }
 }
