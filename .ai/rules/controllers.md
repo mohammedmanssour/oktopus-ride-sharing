@@ -6,9 +6,18 @@ paths:
 # Controllers
 
 ## Wrap multi-step controller work in an Action
-A controller method must do at most one thing. The moment it needs a second step — e.g. save the model AND upload an image, create a record AND dispatch a notification, update AND recalculate totals — move the whole sequence into a `lorisleiva/laravel-actions` Action and have the controller call it once.
+A controller method must do at most one thing. The moment it needs a second step — e.g. save the model AND upload an image, create a record AND grant it a role, update AND recalculate totals — move the whole sequence into a `lorisleiva/laravel-actions` Action and have the controller call it once.
 
-The controller keeps only: validation (FormRequest), authorization, calling the Action, returning the response. No orchestration, no transactions, no side effects in the controller.
+The controller keeps only: validation (FormRequest), authorization, calling the Action, dispatching events, returning the response. No orchestration, no transactions, no other side effects in the controller.
+
+Actions never dispatch events, so the controller dispatches them after the Action returns. This is the one second step a controller may take:
+
+```php
+$user = RegisterUser::make()->handle($request->toDTO());
+event(new Registered($user));
+```
+
+See [[actions-never-dispatch-events]].
 
 Actions live in `app/Actions/` (main app) or `Modules/{Module}/Actions/` (modules). Name them for the job: `CreateProduct`, not `ProductAction`. Test the Action directly; the controller test then only checks wiring.
 

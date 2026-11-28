@@ -6,5 +6,6 @@ Before planning or editing, find the row whose globs match the file's path and r
 | --- | --- |
 | **/Actions/** | .ai/rules/actions.md |
 | **/Http/Controllers/** | .ai/rules/controllers.md |
+| **/migrations/** | .ai/rules/migrations.md |
 | **/Http/Requests/** | .ai/rules/requests.md |
 | **/*RequestTest.php | .ai/rules/testing.md |

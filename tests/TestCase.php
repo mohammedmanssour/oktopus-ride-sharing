@@ -2,12 +2,15 @@
 
 namespace Tests;
 
+use Database\Seeders\InstallSeeder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Testing\Attributes\Seeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Modules\Shared\Support\Money;
 
+#[Seeder(InstallSeeder::class)]
 abstract class TestCase extends BaseTestCase
 {
     protected function setUp(): void

@@ -16,6 +16,7 @@ use Modules\Users\Transformers\UserTransformer;
 use MohammedManssour\FileCast\File;
 use MohammedManssour\FileCast\FileCast;
 use MohammedManssour\FileCast\UploadedFilesObserver;
+use Spatie\Permission\Traits\HasRoles;
 
 /**
  * @property int $id
@@ -27,6 +28,8 @@ use MohammedManssour\FileCast\UploadedFilesObserver;
  * @property ?string $bio
  * @property ?File $profile_picture
  * @property \PHPUnit\Metadata\Metadata $metadata
+ *
+ * @property \Illuminate\Database\Eloquent\Collection<int, \Spatie\Permission\Models\Role> $roles
  */
 #[ObservedBy([UploadedFilesObserver::class])]
 class User extends Authenticatable
@@ -34,6 +37,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens,
         HasFactory,
+        HasRoles,
         HasTimezone,
         Notifiable;
 

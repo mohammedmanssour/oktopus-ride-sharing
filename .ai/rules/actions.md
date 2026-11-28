@@ -6,7 +6,7 @@ paths:
 # Actions
 
 ## Actions accept and return Data objects
-Actions speak Data objects, not arrays and not Requests. `handle()` takes a Data object (built with the `MohammedManssour\DTO\Concerns\AsDTO` trait) and returns a Data object or a model — never a raw array, and never the `Request`.
+Actions speak Data objects, not arrays and not Requests. An input payload reaches `handle()` as a Data object (built with the `MohammedManssour\DTO\Concerns\AsDTO` trait), and `handle()` returns a Data object or a model — never a raw array, and never the `Request`. Models and simple values are passed directly; see [[pass-models-and-simple-values-directly-data-objects-are-for-payloads]].
 
 ```php
 class CreateProduct
@@ -22,3 +22,9 @@ Build them with the named constructors, never `new`: `fromRequest()`, `fromArray
 Check presence with the trait's `$data->isset('key')`, not PHP's `isset()` — the trait distinguishes "explicitly null" from "never initialized".
 
 See [[every-formrequest-exposes-todto]] and [[wrap-multi-step-controller-work-in-an-action]].
+
+## Pass models and simple values directly; Data objects are for payloads
+Pass a model, enum or scalar to `handle()` as its own parameter: `GrantRole::make()->handle($user, Role::Rider)`. Do not wrap them in a Data object. Use a `{Thing}Data` object only for an input payload, and keep the model as a separate parameter: `handle(User $user, ProfileData $data)`.
+
+## Actions never dispatch events
+An Action must not dispatch events (`event()`, `Event::dispatch()`, `SomeEvent::dispatch()`). The caller, usually the controller, dispatches the event after the Action returns: `$user = RegisterUser::make()->handle($request->toDTO()); event(new Registered($user));`. Assert the event in the controller feature test, not in the Action test.
