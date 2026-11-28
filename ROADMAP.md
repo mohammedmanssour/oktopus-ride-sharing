@@ -7,7 +7,7 @@ Oktopus is a ride-hailing API for one city, built with Laravel.
 - One city. One account. Three roles: rider, driver, admin.
 - The app starts from a template that already has user registration and user login.
 - A rider uses the user login. A driver logs in to the driver app. An admin logs in to the admin panel.
-- Amounts are in cents, USD.
+- Amounts are integers in the minor unit of the tariff's currency. The launch city, Dubai, uses AED.
 - A rider requests a trip between two points and pays by card through a payment provider.
 - A driver applies, an admin approves, and the driver accepts trips.
 - The first online driver who accepts a trip wins it. There is no dispatch logic.
@@ -67,21 +67,21 @@ The template supplies user registration and user login. This phase adds what the
 
 ### Phase B: Cities and the audit log
 
-#### Step 03: Cities, fares, and the platform fee
+#### Step 03: Cities, tariffs, and the platform fee
 
 - Module: Cities, shared layer. Features: F4, F5, F6, F27.
 - Depends on: 01.
 - Build:
   - A money type and a percentage type, in the shared layer.
-  - An admin creates a city with a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare, and a platform fee percentage.
-  - An admin changes the fares and the platform fee.
-  - An admin lists cities with their fares.
-  - A rider views the fares of a city.
+  - An admin creates a city with its first tariff: a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare, and a platform fee percentage.
+  - An admin updates a city: its name and its tariff. A tariff change makes a new tariff; a tariff never changes.
+  - An admin lists cities with their current tariffs.
+  - A rider views the current tariff of a city.
 - Rules:
   - A fare is zero or more. The platform fee is from 0 to 100 percent.
-  - A change of several fares is one write. A reader never sees a city with half of the change.
-  - The Cities contract gives other modules the fares and the fee of a city.
-- Done when: a fee of 120 percent is refused; rounding tests cover the half-cent cases.
+  - A change of several values is one write. A reader never sees a city with half of the change.
+  - A trip keeps the tariff it was priced with (ADR 0003).
+- Done when: a fee of 120 percent is refused; rounding tests cover the half-minor-unit cases.
 
 #### Step 04: Audit: record after the change
 
@@ -184,7 +184,7 @@ The template supplies user registration and user login. This phase adds what the
   - The rider views the estimate before the trip starts.
 - Rules:
   - The app refuses a trip shorter than 100 metres or longer than 200 kilometres.
-  - Trips reads the fares through the Cities contract. A city with no fares gives a clear error.
+  - Trips reads the city's current tariff.
   - Coordinates are validated: latitude from -90 to 90, longitude from -180 to 180.
   - Haversine tests use pairs of points with a known distance.
 - Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused.
@@ -196,7 +196,7 @@ The template supplies user registration and user login. This phase adds what the
 - Build:
   - A route interface in Trips. It returns the road distance in metres and the predicted duration in seconds.
   - Two adapters, OSRM and Google Maps, and a fake. Configuration chooses one.
-  - The full estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole cents.
+  - The full estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole minor units.
   - The trip stores the route metres and the predicted seconds.
 - Rules:
   - The route interface and its adapters live in Trips, not in the shared layer.
@@ -280,7 +280,7 @@ The template supplies user registration and user login. This phase adds what the
 - Build:
   - The driver marks the trip as departed, as picked up, and as completed.
   - The allowed path: requested → matched → en route → in progress → completed. Cancelled is possible from requested, matched, or en route.
-  - The final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, each product rounded half-up to whole cents.
+  - The final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, each product rounded half-up to whole minor units.
   - Completion releases the driver to online.
 - Rules:
   - One table of allowed moves is the single source. Every other move gives a business error. Each forbidden move has a test.
@@ -289,7 +289,7 @@ The template supplies user registration and user login. This phase adds what the
   - The trip stores the time of each move.
   - The completion and the driver release are in one transaction.
   - Two parallel "completed" calls complete the trip once.
-- Done when: a trip cannot go from requested to completed in one call; the final fare tests cover the minimum fare and the half-cent cases.
+- Done when: a trip cannot go from requested to completed in one call; the final fare tests cover the minimum fare and the half-minor-unit cases.
 
 #### Step 18: Cancellation and access
 
@@ -388,7 +388,7 @@ Two rules apply from the first step of this phase.
   - Each list uses an index.
   - Decided: the receipt is a reaction to `trip paid` and `trip unpaid`, not to `trip completed`. Reason: at completion the payment status is not known yet.
   - The receipt is sent once, also after a retry.
-  - Amounts in the email are formatted from cents with no float.
+  - Amounts in the email are formatted from minor units with no float.
 - Done when: the query plan shows no full table scan with 100,000 trips in the table.
 
 #### Step 24: Refunds and the admin ledger
@@ -431,10 +431,10 @@ Two rules apply from the first step of this phase.
   - On `trip paid`, Billing credits the driver with the final fare minus the platform fee. The credit is a ledger row.
   - On a refund, Billing deducts from the driver's balance in the same proportion. The deduction is a ledger row.
 - Rules:
-  - The fee is rounded half-up to whole cents. The driver's credit is the fare minus that fee. Fee plus credit always equals the fare, to the cent.
+  - The fee is rounded half-up to whole minor units. The driver's credit is the fare minus that fee. Fee plus credit always equals the fare, to the minor unit.
   - A balance is the sum of the driver's ledger rows.
   - Each listener is safe to run twice: one credit for each paid trip, one deduction for each refund.
-- Done when: a test over many random fares and fees finds no cent lost or made.
+- Done when: a test over many random fares and fees finds no minor unit lost or made.
 
 #### Step 27: Weekly payouts
 
@@ -467,7 +467,7 @@ The table gives the step for each feature. User registration and user login come
 | # | Feature | Step |
 |---|---|---|
 | F4 | Admin can configure a new city with a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare and a platform fee percentage. | 03 |
-| F5 | Admin can change the fares and the platform fee of a city. | 03 |
+| F5 | Admin can update a city: its name and its tariff. A tariff change makes a new tariff; a tariff never changes. | 03 |
 | F6 | Admin can list cities with their fares. | 03 |
 | F7 | Admin can list pending driver applications. | 07 |
 | F8 | Admin can view one driver application, including the licence image. | 07 |
@@ -506,14 +506,14 @@ The table gives the step for each feature. User registration and user login come
 | F31 | System caches a route for the same pickup and drop-off for 5 minutes, so a repeated estimate costs no provider call. | 13 |
 | F32 | Operator can choose the maps provider through configuration: OSRM or Google Maps. | 11 |
 | F33 | System refuses a trip shorter than 100 metres or longer than 200 kilometres. | 10 |
-| F34 | System calculates the trip estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole cents. | 11 (first version in 10) |
+| F34 | System calculates the trip estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole minor units. | 11 (first version in 10) |
 | F35 | Rider can view the estimate before the trip starts. | 10 |
 | F36 | System refuses a trip request from a rider who has no payment method or who has an unpaid trip. | 14, 22 |
 | F37 | Online driver can accept a requested trip. | 15 |
 | F38 | System lets exactly one driver win a trip when several accept at once. | 16 |
 | F39 | System marks the driver busy when they accept, in the same transaction as the trip change. | 16 |
 | F40 | Driver can mark the trip as departed, as picked up, and as completed. | 17 |
-| F41 | System calculates the final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, metres from the route of the request, seconds counted from pickup to completion, each product rounded half-up to whole cents. | 17 |
+| F41 | System calculates the final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, metres from the route of the request, seconds counted from pickup to completion, each product rounded half-up to whole minor units. | 17 |
 | F42 | System releases the driver to online when the trip completes or is cancelled. | 17, 18 |
 | F43 | Rider can cancel a trip before pickup. | 18 |
 | F44 | Driver can cancel an accepted trip before pickup. | 18 |

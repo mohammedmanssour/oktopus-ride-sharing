@@ -1,6 +1,6 @@
 # Oktopus
 
-A ride-hailing service for one city: riders request trips, drivers accept them, and admins run the service.
+A ride-hailing service: riders request trips, drivers accept them, and admins run the service. It launches in one city.
 
 ## People and roles
 
@@ -39,3 +39,24 @@ _Avoid_: Dashboard, back office
 
 **Driver app**:
 The client drivers use. It has its own login that only admits drivers.
+
+## Cities and prices
+
+**City**:
+A place where the service runs. Each city has its own current tariff.
+_Avoid_: Region, market, zone
+
+**Tariff**:
+One set of prices for a city: base fare, per-kilometre fare, per-minute fare, minimum fare, platform fee, and the currency they are in. A tariff never changes; a new price is a new tariff.
+_Avoid_: Fares (for the set), rate card, price list
+
+**Current tariff**:
+The tariff a city uses for new trips. Older tariffs stay for the trips that used them.
+
+**Fare**:
+The price of one trip, calculated from a tariff. The estimate and the final fare are both fares.
+_Avoid_: Price, cost (for a trip)
+
+**Platform fee**:
+The percentage of a fare that the service keeps. The driver gets the rest.
+_Avoid_: Commission, cut
