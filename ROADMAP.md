@@ -1,0 +1,584 @@
+# Oktopus (Laravel): Roadmap
+
+## 1. The product
+
+Oktopus is a ride-hailing API for one city, built with Laravel.
+
+- One city. One account. Three roles: rider, driver, admin.
+- The app starts from a template that already has user registration and user login.
+- A rider uses the user login. A driver logs in to the driver app. An admin logs in to the admin panel.
+- Amounts are in cents, USD.
+- A rider requests a trip between two points and pays by card through a payment provider.
+- A driver applies, an admin approves, and the driver accepts trips.
+- The first online driver who accepts a trip wins it. There is no dispatch logic.
+- A driver receives a payout once a week.
+
+Feature numbers in this document, such as (F28), refer to the list in section 4.
+
+## 2. Modules
+
+The app is one deployment with six modules.
+
+| Module | Owns |
+|---|---|
+| Users | accounts, login, roles, the first admin |
+| Cities | a city, its fares, its platform fee |
+| Drivers | driver applications, admin review, driver status, positions, public profile |
+| Trips | trip request, route and estimate, matching, lifecycle, cancellation, lists, receipts |
+| Billing | payment methods, holds, captures, releases, webhooks, unpaid trips, refunds, the ledger, driver balances, payouts |
+| Audit | the audit log of admin actions |
+
+## 3. The steps
+
+Each step lists the module, the features, what to build, and when it is done. "Depends on" lists direct dependencies only.
+
+---
+
+### Phase A: Roles and admin login
+
+The template supplies user registration and user login. This phase adds what the template does not have.
+
+#### Step 01: Roles and the first admin
+
+- Module: Users. Features: F1, F11, F13.
+- Depends on: none.
+- Build:
+  - A set of roles on the user: rider, driver, admin. Every new user is a rider.
+  - A guard that admits a route only for a given role.
+  - An admin grants the admin role to another user.
+  - A server command grants the first admin role. It needs no logged-in user.
+- Rules:
+  - Decided: the app loads roles from the database on each protected request. Roles are not in the token. Reason: a role change takes effect on the next request.
+  - A role write is one atomic statement. Two parallel role changes on one user both survive.
+  - Granting a role twice is not an error.
+- Done when: a rider gets a "forbidden" answer on an admin route; a fresh database gets its first admin from the command.
+
+#### Step 02: Admin login
+
+- Module: Users. Feature: F2.
+- Depends on: 01.
+- Build:
+  - A login for the admin panel, separate from the user login.
+- Rules:
+  - Only a user with the admin role can log in to the admin panel.
+- Done when: an admin logs in to the admin panel; a rider is refused there.
+
+---
+
+### Phase B: Cities and the audit log
+
+#### Step 03: Cities, fares, and the platform fee
+
+- Module: Cities, shared layer. Features: F4, F5, F6, F27.
+- Depends on: 01.
+- Build:
+  - A money type and a percentage type, in the shared layer.
+  - An admin creates a city with a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare, and a platform fee percentage.
+  - An admin changes the fares and the platform fee.
+  - An admin lists cities with their fares.
+  - A rider views the fares of a city.
+- Rules:
+  - A fare is zero or more. The platform fee is from 0 to 100 percent.
+  - A change of several fares is one write. A reader never sees a city with half of the change.
+  - The Cities contract gives other modules the fares and the fee of a city.
+- Done when: a fee of 120 percent is refused; rounding tests cover the half-cent cases.
+
+#### Step 04: Audit: record after the change
+
+- Module: Audit. Feature: F12.
+- Depends on: 03.
+- Build:
+  - The audit entry: who, what, which record, the values before, the values after, when.
+  - Each admin action so far publishes an event after its commit: grant admin, create a city, change a city. A listener in Audit writes the entry.
+- Rules:
+  - The before and after values never hold a secret, a password hash, or a token.
+  - Audit entries are append-only. No route changes or deletes one.
+- Done when: each of the three admin actions leaves one audit entry.
+
+#### Step 05: Audit: record inside the transaction
+
+- Module: Audit. Feature: F12.
+- Depends on: 04.
+- Build:
+  - The Audit contract gets a recorder interface.
+  - Each admin use case calls the recorder inside its own transaction.
+  - The listener from step 04 is removed.
+- Rules:
+  - When the audit write fails, the admin change rolls back.
+  - Every later step that adds an admin action records it this way: steps 07, 24.
+- Done when: a failed audit write leaves no change and no entry.
+
+---
+
+### Phase C: Drivers
+
+#### Step 06: Driver applications
+
+- Module: Drivers. Features: F14, F15, F16, F17.
+- Depends on: 03.
+- Build:
+  - A user applies with a vehicle plate, a licence number, a licence expiry date, and a licence image.
+  - A user views the status of their application: pending, approved, or rejected with the reason.
+  - A user applies again after a rejection.
+- Rules:
+  - At most one pending application for each user. A unique index enforces it. Two parallel applications give one pending application and one clear error.
+  - An expired licence is refused.
+  - A user with an approved application cannot apply again.
+- Done when: the parallel test leaves exactly one pending row.
+
+#### Step 07: Admin review of applications
+
+- Module: Drivers, with Users and Audit. Features: F7, F8, F9, F10, F18, F19.
+- Depends on: 05, 06.
+- Build:
+  - An admin lists pending applications, in pages.
+  - An admin views one application. The licence image comes as a signed read link, never as bytes in the JSON.
+  - An admin approves an application. Approval grants the driver role and creates the driver profile.
+  - An admin rejects an application with a reason.
+  - The user gets an email on approval and on rejection.
+- Rules:
+  - The status change, the role grant, the driver profile, and the audit entry are in one transaction. This is a cross-module transaction. Drivers asks Users to grant the role through the Users contract.
+  - Only a pending application can be approved or rejected. Two parallel decisions give one decision.
+  - The email comes from a background listener on an `application decided` event. It is sent once, also after a retry.
+- Done when: a failure of the profile insert leaves no role, no status change, and no audit entry.
+
+#### Step 08: Driver login
+
+- Module: Users. Feature: F3.
+- Depends on: 07.
+- Build:
+  - A login for the driver app, separate from the user login.
+- Rules:
+  - Only a user with the driver role can log in to the driver app.
+- Done when: an approved driver logs in to the driver app; a rider is refused there.
+
+#### Step 09: Driver status and positions
+
+- Module: Drivers. Features: F20, F21, F22, F23, F25, F26.
+- Depends on: 08.
+- Build:
+  - A driver goes online and offline. The states are offline, online, busy.
+  - A driver sends their current position.
+  - A driver views their own position.
+  - Any user views the public profile of a driver: vehicle plate and status.
+  - The Drivers contract for Trips: is the driver online, mark busy, release to online, read the position.
+- Rules:
+  - A busy driver cannot go offline.
+  - The app keeps one position row for each driver. An update replaces it.
+  - A position is stale when it is older than 30 seconds. The app computes this at read time, with a clock that tests can set.
+  - The public profile shows no position, no licence data, and no email.
+- Done when: 1,000 position updates from one driver leave one row.
+
+---
+
+### Phase D: Trip request and the estimate
+
+#### Step 10: Trip request with the straight-line distance
+
+- Module: Trips. Features: F28, F33, F35.
+- Depends on: 03, 09.
+- Build:
+  - A rider requests a trip with a city, a pickup point, and a drop-off point. The trip starts in the state "requested".
+  - The app computes the great-circle distance in metres with the haversine formula.
+  - A first estimate from distance only: `estimate = max(base + perKm × metres ÷ 1000, minimum)`.
+  - The rider views the estimate before the trip starts.
+- Rules:
+  - The app refuses a trip shorter than 100 metres or longer than 200 kilometres.
+  - Trips reads the fares through the Cities contract. A city with no fares gives a clear error.
+  - Coordinates are validated: latitude from -90 to 90, longitude from -180 to 180.
+  - Haversine tests use pairs of points with a known distance.
+- Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused.
+
+#### Step 11: The road distance from a maps provider
+
+- Module: Trips. Features: F29, F32, F34.
+- Depends on: 10.
+- Build:
+  - A route interface in Trips. It returns the road distance in metres and the predicted duration in seconds.
+  - Two adapters, OSRM and Google Maps, and a fake. Configuration chooses one.
+  - The full estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole cents.
+  - The trip stores the route metres and the predicted seconds.
+- Rules:
+  - The route interface and its adapters live in Trips, not in the shared layer.
+  - The haversine code stays. Step 12 uses it.
+- Done when: the estimate uses the road distance and the predicted duration from the provider.
+
+#### Step 12: Timeout and fallback for the maps provider
+
+- Module: Trips. Feature: F30.
+- Depends on: 11.
+- Build:
+  - A timeout on the provider call, from configuration.
+  - On a timeout or an error, the app uses the great-circle distance and marks the estimate as approximate.
+- Rules:
+  - The rider can still request the trip with an approximate estimate.
+  - The response and the trip record both carry the approximate mark.
+  - The app logs each fallback with the reason.
+- Done when: with a slow provider and with a failed provider, the trip request succeeds with an approximate estimate.
+
+#### Step 13: The route cache
+
+- Module: Trips. Feature: F31.
+- Depends on: 12.
+- Build:
+  - A cache for a route, for 5 minutes, keyed by the pickup and the drop-off.
+- Rules:
+  - Decided: the key rounds each coordinate to 4 decimals, about 11 metres.
+  - The app does not cache a fallback result.
+  - A cache failure does not fail the request. The app calls the provider.
+- Done when: 30 requests for the same estimate make 1 provider call.
+
+---
+
+### Phase E: Payment methods, matching, and the trip lifecycle
+
+#### Step 14: The Billing module and payment methods
+
+- Module: Billing, with Trips. Features: F50, F51, F63, F36 (first half).
+- Depends on: 10.
+- Build:
+  - A payment interface in Billing. Two adapters: Stripe, and a fake for development and tests. Configuration chooses one.
+  - A rider adds a payment method with a token from the payment provider.
+  - A rider lists their payment methods and removes one.
+  - The Billing contract answers one question for Trips: may this rider request a trip? For now: the rider has a payment method.
+  - Trips refuses a trip request when the answer is no.
+- Rules:
+  - The app never receives or stores a card number. A request body that holds a card number is refused, and the number does not reach a log.
+  - The app stores only the provider's reference and safe display data, such as the brand and the last four digits.
+  - The full test suite runs with the fake. It needs no provider account.
+- Done when: a rider without a payment method gets a clear error on a trip request.
+
+#### Step 15: A driver accepts a trip
+
+- Module: Trips, with Drivers. Feature: F37.
+- Depends on: 14.
+- Build:
+  - An online driver accepts a requested trip. The trip moves to "matched" and stores the driver.
+  - The code reads the trip, checks that it is requested, writes the driver, and then asks Drivers to mark the driver busy.
+- Rules:
+  - Only a driver who is online can accept. An offline or busy driver gets a clear error.
+  - A trip that is not in the state "requested" cannot be accepted.
+- Done when: an online driver accepts a requested trip; an offline driver is refused.
+
+#### Step 16: Exactly one winner
+
+- Module: Trips, with Drivers. Features: F38, F39.
+- Depends on: 15.
+- Build:
+  - The match becomes one conditional update: set the driver only where the trip is still requested. The number of changed rows decides the winner.
+  - The busy mark is in the same transaction as the match.
+- Rules:
+  - Decided: no row lock with a wait. One statement decides. Reason: no lock wait under load, and the test is simple.
+  - A loser gets a clear "already taken" error and stays online.
+  - This is a cross-module transaction between Trips and Drivers.
+- Done when: 50 parallel accepts from 50 online drivers for one trip give exactly one winner and exactly one busy driver on every run.
+
+#### Step 17: The trip lifecycle and the final fare
+
+- Module: Trips. Features: F40, F41, F42 (completion), F49.
+- Depends on: 16.
+- Build:
+  - The driver marks the trip as departed, as picked up, and as completed.
+  - The allowed path: requested → matched → en route → in progress → completed. Cancelled is possible from requested, matched, or en route.
+  - The final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, each product rounded half-up to whole cents.
+  - Completion releases the driver to online.
+- Rules:
+  - One table of allowed moves is the single source. Every other move gives a business error. Each forbidden move has a test.
+  - Only the driver of the trip can move it.
+  - The metres are the route metres from the request. The seconds count from pickup to completion.
+  - The trip stores the time of each move.
+  - The completion and the driver release are in one transaction.
+  - Two parallel "completed" calls complete the trip once.
+- Done when: a trip cannot go from requested to completed in one call; the final fare tests cover the minimum fare and the half-cent cases.
+
+#### Step 18: Cancellation and access
+
+- Module: Trips, with Drivers. Features: F43, F44, F45, F24, F42 (cancellation).
+- Depends on: 17.
+- Build:
+  - A rider cancels a trip before pickup.
+  - A driver cancels an accepted trip before pickup.
+  - A cancellation releases the driver to online, in the same transaction.
+  - The rider and the driver of a trip view it.
+  - The rider views the position of the driver of their current trip, with the stale mark.
+- Rules:
+  - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist. Reason: the answer must not confirm that an id exists.
+  - A parallel cancel and pickup give one result, not both.
+  - The rider sees the driver's position only while the trip is matched, en route, or in progress.
+- Done when: a cancel after pickup is refused; a third user cannot read the trip or the position.
+
+---
+
+### Phase F: Money
+
+Two rules apply from the first step of this phase.
+
+- **Idempotency key.** Every request to the payment provider carries an idempotency key. The app stores the key in a ledger row, under a unique index, before the call. A retry finds the row and does not call the provider a second time.
+- **Ledger.** Every money movement is one row in one append-only ledger: hold, capture, release, refund, credit, debit, payout. Each row has the amount, the provider reference, and the trip. Only the status and the provider reference of a row can change.
+
+#### Step 19: Charge at completion
+
+- Module: Billing, with Trips. Features: F55, F56, F60.
+- Depends on: 17, 14.
+- Build:
+  - The ledger and the idempotency key rule above.
+  - When the driver completes a trip, the app charges the final fare to the rider's payment method. The charge runs inside the completion request, as a question from Trips to Billing.
+  - The rider views the payment status of a trip.
+- Rules:
+  - A retry of the same charge moves money once. A test proves it.
+  - A provider timeout is not a failure and not a success. The ledger row stays pending until the app knows the result.
+- Done when: a completed trip has one charge in the ledger, and the rider sees its payment status.
+
+#### Step 20: Hold at accept
+
+- Module: Billing, with Trips. Features: F52, F53, F54.
+- Depends on: 19, 18.
+- Build:
+  - When a driver accepts, the app places a hold for the estimate on the rider's payment method. This is a question: the match needs the answer now.
+  - When the hold fails, the trip stays requested, the driver stays online, and the driver gets a clear error.
+  - At completion, the app captures the final fare from the hold. When the final fare is above the hold, the app captures the hold and charges the difference.
+  - At cancellation, the app releases the hold.
+- Rules:
+  - A trip never has two holds that stay. A driver who loses the race for a trip leaves no hold.
+  - A match never exists without a successful hold.
+  - Hold, capture, release, and the extra charge are ledger rows, each with its key.
+- Done when: a rider with a declined card cannot get a match; the trip stays requested and the driver stays online.
+
+#### Step 21: Capture and release in the background
+
+- Module: Billing, with Trips. Features: F53, F54.
+- Depends on: 20.
+- Build:
+  - Trips publishes `trip completed` and `trip cancelled`. Each event carries what Billing needs.
+  - Billing listens in the background. It captures on completion and releases on cancellation.
+  - Billing publishes `trip paid` after a successful capture.
+  - The hold at accept stays a question. It does not move to the background.
+- Rules:
+  - Trips completes and cancels a trip with no call to the provider.
+  - Each listener is safe to run twice. A test runs each one twice and finds one capture or one release in the ledger and at the provider.
+  - A worker that stops during a capture loses no charge and makes no second charge.
+- Done when: with a slow provider and with a failed provider, the driver still completes and cancels a trip without a wait.
+
+#### Step 22: Webhooks and unpaid trips
+
+- Module: Billing, with Trips. Features: F57, F58, F59, F36 (second half).
+- Depends on: 21.
+- Build:
+  - A webhook route for the payment provider. It verifies the signature on the raw body, stores the event id, answers at once, and processes the event in a background job.
+  - A failed capture marks the trip as unpaid, emails the rider, and publishes `trip unpaid`.
+  - The question "may this rider request a trip?" now has two rules: the rider has a payment method, and the rider has no unpaid trip.
+  - A rider pays an unpaid trip with one of their payment methods. A successful payment publishes `trip paid`.
+- Rules:
+  - A request with a bad or missing signature is refused and changes nothing.
+  - A unique index on the event id gives "exactly once". The same event sent three times leaves one ledger effect.
+  - Events can arrive in any order, and before the provider's direct answer. The result is the same.
+  - The webhook secret is in no log.
+- Done when: a failed capture blocks the rider's next trip request until the rider pays.
+
+#### Step 23: Trip lists and receipts
+
+- Module: Trips. Features: F46, F47, F48.
+- Depends on: 22.
+- Build:
+  - A rider lists their trips, newest first, filtered by status, 20 for each page.
+  - A driver lists their trips in the same way.
+  - A receipt email to the rider after a completed trip, with the distance, the estimate, the final fare, and the payment status.
+- Rules:
+  - The status filter accepts only real states.
+  - Each list uses an index.
+  - Decided: the receipt is a reaction to `trip paid` and `trip unpaid`, not to `trip completed`. Reason: at completion the payment status is not known yet.
+  - The receipt is sent once, also after a retry.
+  - Amounts in the email are formatted from cents with no float.
+- Done when: the query plan shows no full table scan with 100,000 trips in the table.
+
+#### Step 24: Refunds and the admin ledger
+
+- Module: Billing, with Audit. Features: F61, F62.
+- Depends on: 22, 05.
+- Build:
+  - An admin refunds a completed and paid trip, fully or partly, with a reason.
+  - An admin views the ledger of a trip.
+- Rules:
+  - The total of all refunds of a trip is never above the captured amount. Two parallel refunds cannot break this rule.
+  - The same refund submitted twice moves money once.
+  - The ledger row and the audit entry are in one transaction.
+  - A refund webhook that arrives before the provider's direct answer gives the same final state.
+  - A successful refund publishes an event. Step 26 uses it.
+- Done when: a refund of 120 percent is refused; a double submit leaves one refund row.
+
+---
+
+### Phase G: Payouts
+
+#### Step 25: Payout accounts
+
+- Module: Billing, with Drivers. Features: F64, F65.
+- Depends on: 24, 09.
+- Build:
+  - A driver connects a payout account through the provider's hosted onboarding flow. Decided: Stripe Connect Express.
+  - The app stores only the account reference and its status. The status comes from the provider's webhook.
+  - Drivers asks Billing one question before "go online": does this driver have a connected payout account? If not, the app refuses.
+- Rules:
+  - The app stores no bank data.
+  - The rule applies to "go online" only. A driver who is online stays online.
+- Done when: a driver without a connected payout account cannot go online.
+
+#### Step 26: The driver balance
+
+- Module: Billing. Features: F66, F67.
+- Depends on: 25.
+- Build:
+  - On `trip paid`, Billing credits the driver with the final fare minus the platform fee. The credit is a ledger row.
+  - On a refund, Billing deducts from the driver's balance in the same proportion. The deduction is a ledger row.
+- Rules:
+  - The fee is rounded half-up to whole cents. The driver's credit is the fare minus that fee. Fee plus credit always equals the fare, to the cent.
+  - A balance is the sum of the driver's ledger rows.
+  - Each listener is safe to run twice: one credit for each paid trip, one deduction for each refund.
+- Done when: a test over many random fares and fees finds no cent lost or made.
+
+#### Step 27: Weekly payouts
+
+- Module: Billing. Features: F68, F69.
+- Depends on: 26.
+- Build:
+  - A scheduled job, once a week, pays each driver's positive balance as one transfer.
+  - A driver views their balance and their payout history.
+- Rules:
+  - The job writes one payout row for each driver and each period, under a unique index, before the transfer. Reason: the job stays safe when two workers run it, and when a worker stops between the transfer and the record.
+  - The transfer carries an idempotency key from that row.
+  - A failed transfer leaves the balance as it was. The row says "failed", and the operator sees a log line with the driver and the reason.
+  - A balance of zero or below gets no payout.
+- Done when: two parallel runs of the job make one transfer for each driver.
+
+## 4. The features
+
+The table gives the step for each feature. User registration and user login come from the template and are not in the table.
+
+### Accounts
+
+| # | Feature | Step |
+|---|---|---|
+| F1 | Every new user is a rider. | 01 |
+| F2 | Admin can log in to the admin panel. | 02 |
+| F3 | Driver can log in to the driver app. | 08 |
+
+### Admin
+
+| # | Feature | Step |
+|---|---|---|
+| F4 | Admin can configure a new city with a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare and a platform fee percentage. | 03 |
+| F5 | Admin can change the fares and the platform fee of a city. | 03 |
+| F6 | Admin can list cities with their fares. | 03 |
+| F7 | Admin can list pending driver applications. | 07 |
+| F8 | Admin can view one driver application, including the licence image. | 07 |
+| F9 | Admin can approve a driver application. | 07 |
+| F10 | Admin can reject a driver application with a reason. | 07 |
+| F11 | Admin can grant the admin role to another user. | 01 |
+| F12 | System records every admin action in an audit log: who, what, which record, the values before and after, when. | 04, 05 |
+| F13 | Operator can grant the first admin role from the server command line. | 01 |
+
+### Drivers
+
+| # | Feature | Step |
+|---|---|---|
+| F14 | User can apply to become a driver with a vehicle plate, a licence number, a licence expiry date and a licence image. | 06 |
+| F15 | User can view the status of their application: pending, approved or rejected with the reason. | 06 |
+| F16 | User can apply again after a rejection. | 06 |
+| F17 | System keeps at most one pending application per user. | 06 |
+| F18 | System grants the driver role and creates the driver profile when an application is approved. | 07 |
+| F19 | System emails the user when an application is approved or rejected. | 07 |
+| F20 | Driver can go online and offline. | 09 |
+| F21 | Driver cannot go offline while on a trip. | 09 |
+| F22 | Driver can send their current position. | 09 |
+| F23 | System keeps the last position of each driver and marks it stale after 30 seconds without an update. | 09 |
+| F24 | Rider can view the position of the driver of their current trip. | 18 |
+| F25 | Driver can view their own position. | 09 |
+| F26 | User can view a driver's public profile: vehicle plate and status. | 09 |
+
+### Trips
+
+| # | Feature | Step |
+|---|---|---|
+| F27 | Rider can view the fares of a city. | 03 |
+| F28 | Rider can request a trip with a city, a pickup point and a drop-off point. | 10 |
+| F29 | System asks a maps provider for the road distance in metres and the predicted duration in seconds between pickup and drop-off. | 11 |
+| F30 | System falls back to the great-circle distance (haversine formula) and marks the estimate as approximate when the maps provider fails or does not answer within the timeout. | 12 |
+| F31 | System caches a route for the same pickup and drop-off for 5 minutes, so a repeated estimate costs no provider call. | 13 |
+| F32 | Operator can choose the maps provider through configuration: OSRM or Google Maps. | 11 |
+| F33 | System refuses a trip shorter than 100 metres or longer than 200 kilometres. | 10 |
+| F34 | System calculates the trip estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole cents. | 11 (first version in 10) |
+| F35 | Rider can view the estimate before the trip starts. | 10 |
+| F36 | System refuses a trip request from a rider who has no payment method or who has an unpaid trip. | 14, 22 |
+| F37 | Online driver can accept a requested trip. | 15 |
+| F38 | System lets exactly one driver win a trip when several accept at once. | 16 |
+| F39 | System marks the driver busy when they accept, in the same transaction as the trip change. | 16 |
+| F40 | Driver can mark the trip as departed, as picked up, and as completed. | 17 |
+| F41 | System calculates the final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, metres from the route of the request, seconds counted from pickup to completion, each product rounded half-up to whole cents. | 17 |
+| F42 | System releases the driver to online when the trip completes or is cancelled. | 17, 18 |
+| F43 | Rider can cancel a trip before pickup. | 18 |
+| F44 | Driver can cancel an accepted trip before pickup. | 18 |
+| F45 | Rider and driver can view a trip they are part of. | 18 |
+| F46 | Rider can list their trips, newest first, filtered by status, 20 per page. | 23 |
+| F47 | Driver can list their trips, newest first, filtered by status, 20 per page. | 23 |
+| F48 | System sends the rider a receipt email after a completed trip with the distance, the estimate, the final fare and the payment status. | 23 |
+| F49 | System moves a trip only along the allowed path: requested, matched, en route, in progress, completed; or cancelled from requested, matched or en route. | 17 |
+
+### Billing
+
+| # | Feature | Step |
+|---|---|---|
+| F50 | Rider can add a payment method with a token from the payment provider. The app never receives or stores a card number. | 14 |
+| F51 | Rider can list their payment methods and remove one. | 14 |
+| F52 | System places a hold for the estimate on the rider's payment method when a driver accepts. When the hold fails, the trip stays requested and the driver receives a clear error. | 20 |
+| F53 | System captures the final fare when a trip completes. When the final fare is above the hold, the system captures the hold and charges the difference. | 20, 21 |
+| F54 | System releases the hold when a trip is cancelled. | 20, 21 |
+| F55 | System sends every provider request with an idempotency key, so a retry never charges twice. | 19 |
+| F56 | System records every money movement in a ledger: hold, capture, release, refund, credit and payout, each with the provider reference and the trip. | 19 |
+| F57 | System receives provider webhooks, verifies the signature, and processes each event exactly once. | 22 |
+| F58 | System marks a trip as unpaid when the capture fails, emails the rider, and blocks new trip requests until the trip is paid. | 22 |
+| F59 | Rider can pay an unpaid trip with one of their payment methods. | 22 |
+| F60 | Rider can view the payment status of a trip. | 19 |
+| F61 | Admin can refund a completed trip, fully or partly, with a reason. | 24 |
+| F62 | Admin can view the ledger of a trip. | 24 |
+| F63 | Operator can choose the payment provider through configuration: Stripe or a fake provider for development and tests. | 14 |
+
+### Payouts
+
+| # | Feature | Step |
+|---|---|---|
+| F64 | Driver can connect a payout account through the provider's onboarding flow. | 25 |
+| F65 | System refuses to let a driver go online without a connected payout account. | 25 |
+| F66 | System credits the driver's balance with the final fare minus the platform fee when a capture succeeds. | 26 |
+| F67 | System deducts a refund from the driver's balance in the same proportion. | 26 |
+| F68 | System pays out each driver's positive balance once a week as one transfer, recorded in the ledger. | 27 |
+| F69 | Driver can view their balance and their payout history. | 27 |
+
+## 5. Open points
+
+The feature list does not decide these points. Each point is decided in the named step.
+
+| # | Point | Step |
+|---|---|---|
+| 1 | The allowed types and the maximum size of the licence image. | 06 |
+| 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
+| 3 | The value of the maps provider timeout. | 12 |
+| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. | 11, 12 |
+| 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
+| 6 | A user with both roles who accepts their own trip. | 15 |
+| 7 | Which payment method the app uses when a rider has several. | 19 |
+| 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. | 17, 26 |
+| 9 | The names of the payment statuses of a trip. | 19 |
+| 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
+| 11 | A rider who removes their last payment method during a trip. | 14, 20 |
+
+## 6. Out of scope
+
+These are not part of the roadmap:
+
+- A web or mobile user interface. The provider hosts the card form and the payout onboarding page.
+- Deployment to a named platform.
+- Service discovery, message brokers between services, sharding, more than one region.
+- Address search. Riders send coordinates.
+- Real-time push. Clients read positions by polling.
+- Dispatch logic: nearest driver, surge pricing.
+- Taxes, invoices, settlement in more than one currency.

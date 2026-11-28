@@ -1,0 +1,10 @@
+# Project Rules Index
+
+Before planning or editing, find the row whose globs match the file's path and read that rule file.
+
+| Applies to | Rule file |
+| --- | --- |
+| **/Actions/** | .ai/rules/actions.md |
+| **/Http/Controllers/** | .ai/rules/controllers.md |
+| **/Http/Requests/** | .ai/rules/requests.md |
+| **/*RequestTest.php | .ai/rules/testing.md |

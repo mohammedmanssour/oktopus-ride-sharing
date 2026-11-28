@@ -1,0 +1,35 @@
+<?php
+
+namespace Modules\Users\Tests\Feature\Http\Controllers;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Modules\Users\Actions\AttemptLogin;
+use Modules\Users\Events\UserLoggedIn;
+use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\HasTestUser;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class LoginControllerTest extends TestCase
+{
+    use HasTestUser,
+        RefreshDatabase;
+
+    #[Test]
+    public function it_logs_user_in()
+    {
+        Event::fake();
+
+        AttemptLogin::mock()->shouldReceive('handle')->andReturn(null);
+
+        $this->post(route('login.attempt'), [
+            'email' => $this->user()->email,
+            'password' => $this->user()->password,
+        ])
+            ->assertOk()
+            ->assertHttpResource($this->user(), User::trnasformer());
+
+        Event::assertDispatched(UserLoggedIn::class, fn ($event) => $event->user->email == $this->user()->email);
+    }
+}

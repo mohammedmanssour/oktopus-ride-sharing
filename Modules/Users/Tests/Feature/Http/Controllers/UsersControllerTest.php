@@ -1,0 +1,47 @@
+<?php
+
+namespace Modules\Users\Tests\Feature\Http\Controllers;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\HasTestUser;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class UsersControllerTest extends TestCase
+{
+    use HasTestUser,
+        RefreshDatabase;
+
+    #[Test]
+    public function it_gets_user_information()
+    {
+        $this->user();
+        $this->get(route('me'))
+            ->assertOk()
+            ->assertHttpResource($this->user(), User::trnasformer());
+    }
+
+    #[Test]
+    public function it_updates_user()
+    {
+        $this->user();
+        $res = $this->put(route('me.update'), $data = [
+            'name' => fake()->name(),
+            'email' => fake()->email(),
+            'current_password' => 'password',
+            'password' => $password = fake()->password(minLength: 8),
+            'password_confirmation' => $password,
+            'timezone' => fake()->timezone(),
+        ])
+            ->assertOk();
+
+        $this->assertEquals($data['name'], $this->user()->refresh()->name);
+        $this->assertEquals($data['email'], $this->user()->email);
+        $this->assertEquals($data['timezone'], $this->user()->timezone);
+        $this->assertTrue(Hash::check($password, $this->user()->password));
+
+        $res->assertHttpResource($this->user(), User::trnasformer());
+    }
+}

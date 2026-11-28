@@ -1,0 +1,25 @@
+---
+paths:
+  - '**/Http/Controllers/**'
+---
+
+# Controllers
+
+## Wrap multi-step controller work in an Action
+A controller method must do at most one thing. The moment it needs a second step — e.g. save the model AND upload an image, create a record AND dispatch a notification, update AND recalculate totals — move the whole sequence into a `lorisleiva/laravel-actions` Action and have the controller call it once.
+
+The controller keeps only: validation (FormRequest), authorization, calling the Action, returning the response. No orchestration, no transactions, no side effects in the controller.
+
+Actions live in `app/Actions/` (main app) or `Modules/{Module}/Actions/` (modules). Name them for the job: `CreateProduct`, not `ProductAction`. Test the Action directly; the controller test then only checks wiring.
+
+Always invoke an Action with `make()` then `handle()`:
+
+```php
+CreateProduct::make()->handle($request->toDTO());
+```
+
+Pass a Data object, never `$request`, `$request->validated()`, or a loose array — the FormRequest's `toDTO()` builds it. See [[every-formrequest-exposes-todto]] and [[actions-accept-and-return-data-objects]].
+
+`make()` resolves the Action through the container, so constructor dependencies are injected. Do not use `new CreateProduct`, and do not use the `::run()` shorthand — one form everywhere keeps Actions greppable.
+
+A single-step method does not need an Action — `Product::create($request->toDTO()->toArray())` and return is fine. The `toDTO()` rule still holds; only the Action is optional.

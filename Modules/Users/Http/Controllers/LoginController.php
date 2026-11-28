@@ -1,0 +1,28 @@
+<?php
+
+namespace Modules\Users\Http\Controllers;
+
+use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Auth;
+use Modules\Users\Actions\AttemptLogin;
+use Modules\Users\Events\UserLoggedIn;
+use Modules\Users\Http\Requests\LoginRequest;
+use Modules\Users\Models\User;
+
+class LoginController extends Controller
+{
+    public function __invoke(LoginRequest $request)
+    {
+        $token = AttemptLogin::make()->handle($request->toDTO());
+
+        event(new UserLoggedIn(Auth::user()));
+
+        return fractal()
+            ->item(Auth::user())
+            ->transformWith(User::trnasformer())
+            ->addMeta([
+                'token' => $token?->plainTextToken,
+            ])
+            ->respond();
+    }
+}
