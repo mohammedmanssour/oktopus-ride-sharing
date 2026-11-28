@@ -6,6 +6,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Modules\Users\Actions\AttemptLogin;
 use Modules\Users\Actions\GrantRole;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
 use Modules\Users\Models\User;
@@ -32,7 +33,7 @@ class LoginControllerTest extends TestCase
             ->assertOk()
             ->assertHttpResource($this->user(), User::trnasformer());
 
-        Event::assertDispatched(UserLoggedIn::class, fn ($event) => $event->user->email == $this->user()->email);
+        Event::assertDispatched(UserLoggedIn::class, fn (UserLoggedIn $event) => $event->user->email == $this->user()->email && $event->channel === Channel::UserApp);
     }
 
     #[Test]

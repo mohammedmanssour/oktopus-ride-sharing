@@ -16,7 +16,7 @@ class LoginController extends Controller
     {
         $token = AttemptLogin::make()->handle($request->toDTO());
 
-        event(new UserLoggedIn(Auth::user()));
+        event(new UserLoggedIn(Auth::user(), Channel::UserApp));
 
         return fractal()
             ->item(Auth::user())
