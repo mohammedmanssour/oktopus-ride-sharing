@@ -5,6 +5,7 @@ namespace Modules\Shared\Tests\Unit\Support;
 use Modules\Shared\Support\Money;
 use Money\Currency;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class MoneyTest extends TestCase
@@ -39,6 +40,20 @@ class MoneyTest extends TestCase
         $money = Money::fromDecimal(1.5, new Currency('USD'));
         $this->assertEquals(150, $money->getAmount());
         $this->assertEquals('USD', $money->getCurrency()->getCode());
+    }
+
+    #[Test]
+    #[TestWith(['0.5', 5, 3])]
+    #[TestWith(['0.5', 7, 4])]
+    #[TestWith(['0.4', 6, 2])]
+    #[TestWith([2, 7, 14])]
+    public function it_multiplies_by_a_ratio_rounded_half_up_and_keeps_the_currency(int|string $ratio, int $amount, int $expectedAmount): void
+    {
+        $result = Money::fromInt($amount, new Currency('USD'))->multiplyByRatio($ratio);
+
+        $this->assertInstanceOf(Money::class, $result);
+        $this->assertSame((string) $expectedAmount, $result->getAmount());
+        $this->assertSame('USD', $result->getCurrency()->getCode());
     }
 
     #[Test]

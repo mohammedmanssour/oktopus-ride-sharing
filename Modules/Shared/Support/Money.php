@@ -107,15 +107,15 @@ class Money
         ];
     }
 
-    public static function discount(PHPMoney $money, float|string $discount)
+    /**
+     * Multiplies by a ratio, rounded half-up to whole minor units.
+     *
+     * @param  int|numeric-string  $ratio  a numeric string keeps the ratio exact, e.g. "0.125"
+     */
+    public function multiplyByRatio(int|string $ratio): static
     {
-        return $money->multiply($discount / 100 .'');
-    }
-
-    public static function discounted(PHPMoney $money, float|string $discount): PHPMoney
-    {
-        return $money->subtract(
-            static::discount($money, $discount)
+        return static::fromMoney(
+            $this->money->multiply((string) $ratio, PHPMoney::ROUND_HALF_UP)
         );
     }
 
