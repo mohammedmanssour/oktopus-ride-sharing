@@ -12,8 +12,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Testing\TestResponse;
 use League\Fractal\TransformerAbstract;
 use Modules\Shared\Mixins\EloquentCollectionMixin;
+use Modules\Shared\Mixins\FractalMixin;
 use Modules\Shared\Mixins\HttpClientRequestMixin;
 use Modules\Shared\Mixins\RequestMixin;
+use Spatie\Fractal\Fractal;
 
 class MacrosServiceProvider extends ServiceProvider
 {
@@ -58,5 +60,6 @@ class MacrosServiceProvider extends ServiceProvider
         Request::mixin(new RequestMixin);
         ClientRequest::mixin(new HttpClientRequestMixin);
         EloquentCollection::mixin(new EloquentCollectionMixin);
+        Fractal::mixin(new FractalMixin);
     }
 }

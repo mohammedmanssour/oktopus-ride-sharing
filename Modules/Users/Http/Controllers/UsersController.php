@@ -2,19 +2,22 @@
 
 namespace Modules\Users\Http\Controllers;
 
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Modules\Users\Enums\Channel;
 use Modules\Users\Http\Requests\UpdateUserRequest;
 use Modules\Users\Models\User;
 
 class UsersController extends Controller
 {
-    public function show()
+    public function show(Request $request)
     {
         return fractal()
             ->item(Auth::user())
             ->transformWith(User::trnasformer())
+            ->parseIncludesWhen($request->credential()?->isChannel(Channel::AdminPanel), 'roles')
             ->respond();
     }
 
@@ -32,6 +35,7 @@ class UsersController extends Controller
         return fractal()
             ->item(Auth::user())
             ->transformWith(User::trnasformer())
+            ->parseIncludesWhen($request->credential()?->isChannel(Channel::AdminPanel), 'roles')
             ->respond();
     }
 }

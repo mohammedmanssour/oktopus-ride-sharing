@@ -1,5 +1,8 @@
 <?php
 
+use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
+use Modules\Users\Http\Controllers\GrantAdminController;
 use Modules\Users\Http\Controllers\LoginController;
 use Modules\Users\Http\Controllers\PasswordController;
 use Modules\Users\Http\Controllers\RegistrationController;
@@ -19,3 +22,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('me', [UsersController::class, 'show'])->name('me');
     Route::put('me', [UsersController::class, 'update'])->name('me.update');
 });
+
+Route::middleware(['auth:sanctum', 'channel:'.Channel::AdminPanel->value, 'role:'.Role::Admin->value.',sanctum'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::put('users/{user}/roles/admin', GrantAdminController::class)->name('users.roles.admin.grant');
+    });

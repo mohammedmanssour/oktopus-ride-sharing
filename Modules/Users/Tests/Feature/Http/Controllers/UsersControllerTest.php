@@ -4,7 +4,10 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\HasTestUser;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -69,5 +72,35 @@ class UsersControllerTest extends TestCase
         $this->assertTrue(Hash::check($password, $this->user()->password));
 
         $res->assertHttpResource($this->user(), User::trnasformer());
+    }
+
+    #[Test]
+    public function an_admin_on_the_user_app_does_not_see_roles(): void
+    {
+        Sanctum::actingAs(GrantRole::make()->handle(User::factory()->create(), Role::Admin), [Channel::UserApp->value]);
+
+        $this->getJson(route('me'))
+            ->assertOk()
+            ->assertJsonMissingPath('data.roles');
+    }
+
+    #[Test]
+    public function an_admin_on_the_admin_panel_sees_their_roles(): void
+    {
+        Sanctum::actingAs(GrantRole::make()->handle(User::factory()->create(), Role::Admin), [Channel::AdminPanel->value]);
+
+        $this->getJson(route('me'))
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['admin']);
+    }
+
+    #[Test]
+    public function an_admin_on_the_admin_panel_sees_their_roles_after_an_update(): void
+    {
+        Sanctum::actingAs(GrantRole::make()->handle(User::factory()->create(), Role::Admin), [Channel::AdminPanel->value]);
+
+        $this->putJson(route('me.update'), ['name' => fake()->name()])
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['admin']);
     }
 }

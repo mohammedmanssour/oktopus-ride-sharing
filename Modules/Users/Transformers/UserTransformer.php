@@ -2,11 +2,17 @@
 
 namespace Modules\Users\Transformers;
 
+use League\Fractal\Resource\Primitive;
 use League\Fractal\TransformerAbstract;
 use Modules\Users\Models\User;
 
 class UserTransformer extends TransformerAbstract
 {
+    /**
+     * @var list<string>
+     */
+    protected array $availableIncludes = ['roles'];
+
     public function transform(User $model): array
     {
         return [
@@ -18,5 +24,10 @@ class UserTransformer extends TransformerAbstract
             'bio' => $model->bio,
             'profile_picture' => $model->profile_picture?->url(),
         ];
+    }
+
+    public function includeRoles(User $model): Primitive
+    {
+        return $this->primitive($model->getRoleNames()->all());
     }
 }

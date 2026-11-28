@@ -5,9 +5,11 @@ namespace Modules\Users\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
 use Modules\Shared\Concerns\Timezone\HasTimezone;
 use Modules\Shared\Support\Metadata;
@@ -16,6 +18,7 @@ use Modules\Users\Transformers\UserTransformer;
 use MohammedManssour\FileCast\File;
 use MohammedManssour\FileCast\FileCast;
 use MohammedManssour\FileCast\UploadedFilesObserver;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
@@ -28,13 +31,15 @@ use Spatie\Permission\Traits\HasRoles;
  * @property ?string $bio
  * @property ?File $profile_picture
  * @property \PHPUnit\Metadata\Metadata $metadata
- *
- * @property \Illuminate\Database\Eloquent\Collection<int, \Spatie\Permission\Models\Role> $roles
+ * @property Collection<int, Role> $roles
  */
 #[ObservedBy([UploadedFilesObserver::class])]
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
+    /**
+     * @use HasApiTokens<HasAbilities>
+     * @use HasFactory<UserFactory>
+     */
     use HasApiTokens,
         HasFactory,
         HasRoles,

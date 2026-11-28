@@ -5,6 +5,8 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Modules\Users\Actions\AttemptLogin;
+use Modules\Users\Actions\GrantRole;
+use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\HasTestUser;
@@ -31,5 +33,15 @@ class LoginControllerTest extends TestCase
             ->assertHttpResource($this->user(), User::trnasformer());
 
         Event::assertDispatched(UserLoggedIn::class, fn ($event) => $event->user->email == $this->user()->email);
+    }
+
+    #[Test]
+    public function an_admin_logging_in_to_the_user_app_does_not_see_roles(): void
+    {
+        $admin = GrantRole::make()->handle(User::factory()->create(), Role::Admin);
+
+        $this->postJson(route('login.attempt'), ['email' => $admin->email, 'password' => 'password'])
+            ->assertOk()
+            ->assertJsonMissingPath('data.roles');
     }
 }
