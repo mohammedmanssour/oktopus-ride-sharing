@@ -3,6 +3,9 @@
 namespace Modules\Cities\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
+use Modules\Cities\Actions\CreateCity;
+use Modules\Cities\Data\CityData;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Users\Actions\GrantRole;
@@ -82,6 +85,123 @@ class CitiesControllerTest extends TestCase
             ->assertUnauthorized();
 
         $this->assertSame(0, City::query()->count());
+    }
+
+    #[Test]
+    public function an_admin_changes_one_fare_and_gets_the_city_with_its_new_tariff(): void
+    {
+        $city = $this->dubaiCity();
+        $oldTariff = $city->currentTariff;
+
+        $response = $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'per_km_fare' => 250])
+            ->assertOk();
+
+        $city->refresh();
+        $this->assertSame(2, Tariff::query()->count());
+        $this->assertNotSame($oldTariff->id, $city->current_tariff_id);
+        $this->assertSame('200', $oldTariff->fresh()->per_km_fare->getAmount());
+
+        $response
+            ->assertJsonPath('data.id', $city->id)
+            ->assertJsonPath('data.name', 'Dubai')
+            ->assertJsonPath('data.current_tariff.data.id', $city->current_tariff_id)
+            ->assertJsonPath('data.current_tariff.data.per_km_fare.raw', '250')
+            ->assertJsonPath('data.current_tariff.data.base_fare.raw', '500')
+            ->assertJsonPath('data.current_tariff.data.platform_fee', 12.5);
+    }
+
+    #[Test]
+    public function an_admin_changes_the_currency_and_gets_a_tariff_in_it(): void
+    {
+        config(['cities.currencies' => ['AED', 'USD']]);
+        $city = $this->dubaiCity();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'currency' => 'USD'])
+            ->assertOk()
+            ->assertJsonPath('data.current_tariff.data.currency', 'USD')
+            ->assertJsonPath('data.current_tariff.data.base_fare.currency', 'USD');
+
+        $this->assertSame(2, Tariff::query()->count());
+    }
+
+    #[Test]
+    public function the_same_values_again_change_nothing(): void
+    {
+        $city = $this->dubaiCity();
+        $updatedAt = $city->updated_at;
+        $this->travel(1)->hours();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), $this->dubai())
+            ->assertOk()
+            ->assertJsonPath('data.current_tariff.data.id', $city->current_tariff_id);
+
+        $this->assertSame(1, Tariff::query()->count());
+        $this->assertEquals($updatedAt, $city->refresh()->updated_at);
+    }
+
+    #[Test]
+    public function an_update_with_a_missing_field_is_unprocessable(): void
+    {
+        $city = $this->dubaiCity();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), Arr::except($this->dubai(), 'minimum_fare'))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['minimum_fare']);
+
+        $this->assertSame(1, Tariff::query()->count());
+    }
+
+    #[Test]
+    public function an_update_with_a_platform_fee_of_120_percent_is_unprocessable(): void
+    {
+        $city = $this->dubaiCity();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'platform_fee' => 120])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['platform_fee']);
+
+        $this->assertSame(1, Tariff::query()->count());
+    }
+
+    #[Test]
+    public function an_unknown_city_is_not_found(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', 999), $this->dubai())
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function a_rider_on_the_admin_panel_cannot_update_a_city(): void
+    {
+        $city = $this->dubaiCity();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City'])
+            ->assertForbidden();
+
+        $this->assertSame('Dubai', $city->refresh()->name);
+    }
+
+    #[Test]
+    public function an_update_without_a_credential_is_unauthenticated(): void
+    {
+        $city = $this->dubaiCity();
+
+        $this->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City'])
+            ->assertUnauthorized();
+
+        $this->assertSame('Dubai', $city->refresh()->name);
+    }
+
+    private function dubaiCity(): City
+    {
+        return CreateCity::make()->handle(CityData::fromArray(['name' => 'Dubai', 'tariff' => Arr::except($this->dubai(), 'name')]))->refresh();
     }
 
     /**

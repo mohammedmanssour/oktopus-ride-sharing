@@ -4,6 +4,7 @@ namespace Modules\Cities\Tests\Unit\Http\Requests;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Cities\Data\CityData;
+use Modules\Cities\Data\TariffData;
 use Modules\Cities\Http\Requests\StoreCityRequest;
 use Modules\Cities\Models\City;
 use MohammedManssour\FormRequestTester\TestsFormRequests;
@@ -119,12 +120,35 @@ class StoreCityRequestTest extends TestCase
 
         $this->assertInstanceOf(CityData::class, $data);
         $this->assertSame('Dubai', $data->name);
-        $this->assertSame('AED', $data->currency);
-        $this->assertSame(500, $data->base_fare);
-        $this->assertSame(200, $data->per_km_fare);
-        $this->assertSame(50, $data->per_minute_fare);
-        $this->assertSame(1500, $data->minimum_fare);
-        $this->assertSame(1250, $data->platform_fee->basisPoints);
+        $this->assertInstanceOf(TariffData::class, $data->tariff);
+        $this->assertSame('AED', $data->tariff->currency);
+        $this->assertSame('500', $data->tariff->base_fare->getAmount());
+        $this->assertSame('AED', $data->tariff->base_fare->getCurrency()->getCode());
+        $this->assertSame('200', $data->tariff->per_km_fare->getAmount());
+        $this->assertSame('50', $data->tariff->per_minute_fare->getAmount());
+        $this->assertSame('1500', $data->tariff->minimum_fare->getAmount());
+        $this->assertSame(1250, $data->tariff->platform_fee->basisPoints);
+    }
+
+    #[Test]
+    public function it_maps_the_fares_into_the_currency_when_the_body_sends_the_fares_first(): void
+    {
+        $data = $this->formRequest(StoreCityRequest::class)
+            ->post([
+                'base_fare' => 500,
+                'per_km_fare' => 200,
+                'per_minute_fare' => 50,
+                'minimum_fare' => 1500,
+                'platform_fee' => 15,
+                'currency' => 'AED',
+                'name' => 'Dubai',
+            ])
+            ->assertValidationPassed()
+            ->formRequest()
+            ->toDTO();
+
+        $this->assertSame('AED', $data->tariff->base_fare->getCurrency()->getCode());
+        $this->assertSame('AED', $data->tariff->minimum_fare->getCurrency()->getCode());
     }
 
     /**

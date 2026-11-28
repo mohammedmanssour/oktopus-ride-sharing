@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Modules\Cities\Data\TariffData;
 use Modules\Cities\database\factories\TariffFactory;
 use Modules\Cities\Exceptions\TariffIsImmutable;
 use Modules\Shared\Casts\Money as MoneyCast;
@@ -55,6 +56,26 @@ class Tariff extends Model
     public function city(): BelongsTo
     {
         return $this->belongsTo(City::class);
+    }
+
+    /**
+     * Whether this tariff has exactly the given currency, fares and platform fee.
+     */
+    public function equals(TariffData $prices): bool
+    {
+        if ($this->currency !== $prices->currency || $this->platform_fee->basisPoints !== $prices->platform_fee->basisPoints) {
+            return false;
+        }
+
+        $given = $prices->toArray();
+
+        foreach (['base_fare', 'per_km_fare', 'per_minute_fare', 'minimum_fare'] as $fare) {
+            if ($this->getAttribute($fare)->getAmount() !== $given[$fare]->getAmount()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

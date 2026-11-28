@@ -5,7 +5,9 @@ namespace Modules\Cities\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
 use Modules\Cities\Actions\CreateCity;
+use Modules\Cities\Actions\UpdateCity;
 use Modules\Cities\Http\Requests\StoreCityRequest;
+use Modules\Cities\Http\Requests\UpdateCityRequest;
 use Modules\Cities\Models\City;
 
 class CitiesController extends Controller
@@ -19,5 +21,16 @@ class CitiesController extends Controller
             ->item(CreateCity::make()->handle($request->toDTO()))
             ->transformWith(City::transformer())
             ->respond(201);
+    }
+
+    /**
+     * An admin updates a city's name and tariff. New prices make a new tariff.
+     */
+    public function update(UpdateCityRequest $request, City $city): JsonResponse
+    {
+        return fractal()
+            ->item(UpdateCity::make()->handle($city, $request->toDTO()))
+            ->transformWith(City::transformer())
+            ->respond();
     }
 }

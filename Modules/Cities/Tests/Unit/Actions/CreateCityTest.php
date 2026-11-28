@@ -64,12 +64,14 @@ class CreateCityTest extends TestCase
     {
         return CityData::fromArray([
             'name' => 'Dubai',
-            'currency' => 'AED',
-            'base_fare' => 500,
-            'per_km_fare' => 200,
-            'per_minute_fare' => 50,
-            'minimum_fare' => 1500,
-            'platform_fee' => 12.5,
+            'tariff' => [
+                'currency' => 'AED',
+                'base_fare' => 500,
+                'per_km_fare' => 200,
+                'per_minute_fare' => 50,
+                'minimum_fare' => 1500,
+                'platform_fee' => 12.5,
+            ],
         ]);
     }
 }

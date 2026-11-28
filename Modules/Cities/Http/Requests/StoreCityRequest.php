@@ -5,6 +5,7 @@ namespace Modules\Cities\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Modules\Cities\Data\CityData;
+use Modules\Cities\Data\TariffData;
 use Modules\Shared\Rules\Percent;
 
 class StoreCityRequest extends FormRequest
@@ -34,8 +35,15 @@ class StoreCityRequest extends FormRequest
         ];
     }
 
+    /**
+     * The body is flat; the tariff fields become a nested TariffData. The rules
+     * list the currency before the fares, so validated() gives it first.
+     */
     public function toDTO(): CityData
     {
-        return CityData::fromRequest($this);
+        return CityData::fromArray([
+            'name' => $this->validated('name'),
+            'tariff' => TariffData::fromRequest($this),
+        ]);
     }
 }
