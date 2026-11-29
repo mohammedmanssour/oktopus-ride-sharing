@@ -12,7 +12,7 @@ use Money\Parser\DecimalMoneyParser;
 use NumberFormatter;
 
 /**
- * @extends PHPMoney
+ * @mixin PHPMoney
  */
 class Money
 {

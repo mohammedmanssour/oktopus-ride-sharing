@@ -12,6 +12,6 @@ A GitHub issue is a work order, frozen on the day it was written; later decision
 
 When you implement an issue:
 
-- Cover every item in its "Rules" and "Done when" sections with a test, so the rule outlives the issue.
+- Cover every item in its "Build", "Rules" and "Done when" sections with a test, so the rule outlives the issue.
 - Before its step closes, compare the step's "Rules" in `ROADMAP.md` with the final decisions, and propose an edit where they differ.
 

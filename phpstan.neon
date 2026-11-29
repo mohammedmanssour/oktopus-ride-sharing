@@ -1,4 +1,5 @@
 includes:
+    - phpstan-baseline.neon
     - vendor/larastan/larastan/extension.neon
     - vendor/nesbot/carbon/extension.neon
 
@@ -9,5 +10,6 @@ parameters:
         - config/
         - database/
         - routes/
+        - Modules/
 
     level: 7
