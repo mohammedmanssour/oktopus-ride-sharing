@@ -13,6 +13,20 @@ use Modules\Cities\Models\City;
 class CitiesController extends Controller
 {
     /**
+     * An admin lists the cities, by name, each with its current tariff.
+     */
+    public function index(): JsonResponse
+    {
+        $cities = City::query()
+            ->with('currentTariff')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate(20);
+
+        return fractal($cities, City::transformer())->respond();
+    }
+
+    /**
      * An admin creates a city with its first tariff.
      */
     public function store(StoreCityRequest $request): JsonResponse

@@ -4,7 +4,9 @@ namespace Modules\Cities\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Modules\Cities\Actions\CreateCity;
+use Modules\Cities\Actions\UpdateCity;
 use Modules\Cities\Data\CityData;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
@@ -12,12 +14,14 @@ use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class CitiesControllerTest extends TestCase
 {
     use RefreshDatabase;
+    use StartsNextRequest;
 
     #[Test]
     public function an_admin_on_the_admin_panel_creates_a_city_with_its_first_tariff(): void
@@ -197,6 +201,110 @@ class CitiesControllerTest extends TestCase
             ->assertUnauthorized();
 
         $this->assertSame('Dubai', $city->refresh()->name);
+    }
+
+    #[Test]
+    public function an_admin_lists_each_city_once_with_its_current_tariff_only(): void
+    {
+        $dubai = $this->dubaiCity();
+        $oldTariff = $dubai->currentTariff;
+        $dubai = UpdateCity::make()->handle($dubai, CityData::fromArray([
+            'name' => 'Dubai',
+            'tariff' => [...Arr::except($this->dubai(), 'name'), 'per_km_fare' => 250],
+        ]));
+        $abuDhabi = City::factory()->create(['name' => 'Abu Dhabi']);
+
+        $response = $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.cities.index'))
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $abuDhabi->id)
+            ->assertJsonPath('data.0.current_tariff.data.id', $abuDhabi->current_tariff_id)
+            ->assertJsonPath('data.1.id', $dubai->id)
+            ->assertJsonPath('data.1.name', 'Dubai')
+            ->assertJsonPath('data.1.current_tariff.data.id', $dubai->current_tariff_id)
+            ->assertJsonPath('data.1.current_tariff.data.per_km_fare.raw', '250')
+            ->assertJsonPath('data.1.current_tariff.data.base_fare.raw', '500')
+            ->assertJsonPath('meta.pagination.total', 2);
+
+        $this->assertNotContains($oldTariff->id, $response->json('data.*.current_tariff.data.id'));
+    }
+
+    #[Test]
+    public function the_list_query_count_does_not_grow_with_the_number_of_cities(): void
+    {
+        $admin = $this->userWithRole(Role::Admin);
+        City::factory()->create();
+        $token = $this->tokenFor($admin, Channel::AdminPanel);
+
+        $queriesForOneCity = $this->countQueries(fn () => $this->withToken($token)->getJson(route('admin.cities.index'))->assertJsonCount(1, 'data'));
+
+        City::factory()->count(5)->create();
+        $token = $this->tokenFor($admin, Channel::AdminPanel);
+
+        $queriesForSixCities = $this->countQueries(fn () => $this->withToken($token)->getJson(route('admin.cities.index'))->assertJsonCount(6, 'data'));
+
+        $this->assertSame($queriesForOneCity, $queriesForSixCities);
+    }
+
+    #[Test]
+    public function the_list_shows_20_cities_for_each_page(): void
+    {
+        foreach (range(1, 21) as $number) {
+            City::factory()->create(['name' => sprintf('City %02d', $number)]);
+        }
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+
+        $this->withToken($token)
+            ->getJson(route('admin.cities.index'))
+            ->assertOk()
+            ->assertJsonCount(20, 'data')
+            ->assertJsonPath('data.0.name', 'City 01')
+            ->assertJsonPath('data.19.name', 'City 20')
+            ->assertJsonPath('meta.pagination.total', 21)
+            ->assertJsonPath('meta.pagination.per_page', 20)
+            ->assertJsonPath('meta.pagination.total_pages', 2);
+
+        $this->withToken($token)
+            ->getJson(route('admin.cities.index', ['page' => 2]))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'City 21')
+            ->assertJsonPath('meta.pagination.current_page', 2);
+    }
+
+    #[Test]
+    public function a_rider_on_the_admin_panel_cannot_list_cities(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::AdminPanel))
+            ->getJson(route('admin.cities.index'))
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function an_admin_with_a_user_app_token_cannot_list_cities(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::UserApp))
+            ->getJson(route('admin.cities.index'))
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function listing_cities_without_a_credential_is_unauthenticated(): void
+    {
+        $this->getJson(route('admin.cities.index'))
+            ->assertUnauthorized();
+    }
+
+    private function countQueries(callable $callback): int
+    {
+        $this->startNextRequest();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $callback();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
     }
 
     private function dubaiCity(): City
