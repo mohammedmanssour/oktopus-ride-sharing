@@ -206,12 +206,8 @@ class CitiesControllerTest extends TestCase
     #[Test]
     public function an_admin_lists_each_city_once_with_its_current_tariff_only(): void
     {
-        $dubai = $this->dubaiCity();
-        $oldTariff = $dubai->currentTariff;
-        $dubai = UpdateCity::make()->handle($dubai, CityData::fromArray([
-            'name' => 'Dubai',
-            'tariff' => [...Arr::except($this->dubai(), 'name'), 'per_km_fare' => 250],
-        ]));
+        $dubai = $this->dubaiWithChangedPerKmFare();
+        $oldTariff = Tariff::query()->whereKeyNot($dubai->current_tariff_id)->sole();
         $abuDhabi = City::factory()->create(['name' => 'Abu Dhabi']);
 
         $response = $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
@@ -294,6 +290,77 @@ class CitiesControllerTest extends TestCase
     {
         $this->getJson(route('admin.cities.index'))
             ->assertUnauthorized();
+    }
+
+    #[Test]
+    public function a_rider_lists_cities_with_each_ones_current_tariff(): void
+    {
+        $dubai = $this->dubaiWithChangedPerKmFare();
+        $abuDhabi = City::factory()->create(['name' => 'Abu Dhabi']);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::UserApp))
+            ->getJson(route('cities.index'))
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $abuDhabi->id)
+            ->assertJsonPath('data.0.current_tariff.data.id', $abuDhabi->current_tariff_id)
+            ->assertJsonPath('data.1.id', $dubai->id)
+            ->assertJsonPath('data.1.name', 'Dubai')
+            ->assertJsonPath('data.1.current_tariff.data.id', $dubai->current_tariff_id)
+            ->assertJsonPath('data.1.current_tariff.data.per_km_fare.raw', '250')
+            ->assertJsonPath('data.1.current_tariff.data.platform_fee', 12.5);
+    }
+
+    #[Test]
+    public function a_rider_views_a_city_with_its_current_tariff_not_an_older_one(): void
+    {
+        $dubai = $this->dubaiWithChangedPerKmFare();
+        $oldTariff = Tariff::query()->whereKeyNot($dubai->current_tariff_id)->sole();
+
+        $response = $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::UserApp))
+            ->getJson(route('cities.show', $dubai))
+            ->assertOk()
+            ->assertJsonPath('data.id', $dubai->id)
+            ->assertJsonPath('data.name', 'Dubai')
+            ->assertJsonPath('data.current_tariff.data.id', $dubai->current_tariff_id)
+            ->assertJsonPath('data.current_tariff.data.currency', 'AED')
+            ->assertJsonPath('data.current_tariff.data.per_km_fare.raw', '250')
+            ->assertJsonPath('data.current_tariff.data.base_fare.raw', '500')
+            ->assertJsonPath('data.current_tariff.data.per_minute_fare.raw', '50')
+            ->assertJsonPath('data.current_tariff.data.minimum_fare.raw', '1500')
+            ->assertJsonPath('data.current_tariff.data.platform_fee', 12.5);
+
+        $this->assertNotSame($oldTariff->id, $response->json('data.current_tariff.data.id'));
+    }
+
+    #[Test]
+    public function a_rider_viewing_an_unknown_city_is_not_found(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::UserApp))
+            ->getJson(route('cities.show', 999))
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function viewing_a_city_without_a_credential_is_unauthenticated(): void
+    {
+        $this->getJson(route('cities.show', $this->dubaiCity()))
+            ->assertUnauthorized();
+    }
+
+    #[Test]
+    public function listing_cities_on_the_user_app_without_a_credential_is_unauthenticated(): void
+    {
+        $this->getJson(route('cities.index'))
+            ->assertUnauthorized();
+    }
+
+    private function dubaiWithChangedPerKmFare(): City
+    {
+        return UpdateCity::make()->handle($this->dubaiCity(), CityData::fromArray([
+            'name' => 'Dubai',
+            'tariff' => [...Arr::except($this->dubai(), 'name'), 'per_km_fare' => 250],
+        ]));
     }
 
     private function countQueries(callable $callback): int

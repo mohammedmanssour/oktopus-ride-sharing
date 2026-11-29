@@ -12,7 +12,16 @@ class RouteServiceProvider extends ServiceProvider
      */
     public function map(): void
     {
+        $this->mapApiRoutes();
         $this->mapAdminApiRoutes();
+    }
+
+    /**
+     * Define the user app's "api" routes, under /api.
+     */
+    protected function mapApiRoutes(): void
+    {
+        Route::middleware('api')->prefix('api')->group(module_path('Cities', 'routes/api.php'));
     }
 
     /**

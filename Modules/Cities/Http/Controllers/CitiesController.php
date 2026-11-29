@@ -13,7 +13,7 @@ use Modules\Cities\Models\City;
 class CitiesController extends Controller
 {
     /**
-     * An admin lists the cities, by name, each with its current tariff.
+     * An admin or a rider lists the cities, by name, each with its current tariff.
      */
     public function index(): JsonResponse
     {
@@ -24,6 +24,17 @@ class CitiesController extends Controller
             ->paginate(20);
 
         return fractal($cities, City::transformer())->respond();
+    }
+
+    /**
+     * A rider views one city with its current tariff.
+     */
+    public function show(City $city): JsonResponse
+    {
+        return fractal()
+            ->item($city->load('currentTariff'))
+            ->transformWith(City::transformer())
+            ->respond();
     }
 
     /**

@@ -76,7 +76,7 @@ The template supplies user registration and user login. This phase adds what the
   - An admin creates a city with its first tariff: a currency, a base fare, a per-kilometre fare, a per-minute fare, a minimum fare, and a platform fee percentage.
   - An admin updates a city: its name and its tariff. A tariff change makes a new tariff; a tariff never changes.
   - An admin lists cities with their current tariffs.
-  - A rider views the current tariff of a city.
+  - A rider lists cities and views the current tariff of a city.
 - Rules:
   - A fare is zero or more. The platform fee is from 0 to 100 percent.
   - A change of several values is one write. A reader never sees a city with half of the change.
