@@ -93,6 +93,11 @@ The template supplies user registration and user login. This phase adds what the
 - Rules:
   - The before and after values never hold a secret, a password hash, or a token.
   - Audit entries are append-only. No route changes or deletes one.
+  - Only admin-panel actions leave an entry. The operator's grant command leaves none.
+  - An action that changes nothing leaves no entry: the listener skips an entry whose before and after are equal.
+  - "What" is free text in the form {record}.{past-tense verb}, such as city.created.
+  - An entry outlives the user and the record it points to.
+  - Decided: when the audit write fails after the commit, the error is reported and the admin change stays. Step 05 closes this gap.
 - Done when: each of the three admin actions leaves one audit entry.
 
 #### Step 05: Audit: record inside the transaction

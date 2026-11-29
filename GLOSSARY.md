@@ -60,3 +60,17 @@ _Avoid_: Price, cost (for a trip)
 **Platform fee**:
 The percentage of a fare that the service keeps. The driver gets the rest.
 _Avoid_: Commission, cut
+
+## Audit
+
+**Admin action**:
+A change an admin makes through the admin panel, such as granting the admin role or creating or changing a city. A grant by the operator is not an admin action.
+_Avoid_: Admin activity, admin event
+
+**Audit log**:
+The record of every admin action. Entries are only ever added; none is changed or removed.
+_Avoid_: Activity log, history
+
+**Audit entry**:
+One admin action in the audit log: who did it, what they did, which record it changed, the values before and after, and when. An action that changes nothing leaves no entry.
+_Avoid_: Audit record, log line, activity
