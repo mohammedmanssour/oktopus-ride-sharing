@@ -67,6 +67,10 @@ _Avoid_: Commission, cut
 A user's request to become a driver, with a vehicle plate, a licence number, a licence expiry date and a licence image. It is pending, approved or rejected. A user who applies again after a rejection makes a new application; the rejected one stays as it was.
 _Avoid_: Driver request, onboarding, signup
 
+**Driver profile**:
+A driver's approved driver application. It holds the vehicle plate and the licence. A user has one driver profile at most.
+_Avoid_: Driver record, driver account
+
 **Applicant**:
 The user who submitted a driver application.
 _Avoid_: Candidate

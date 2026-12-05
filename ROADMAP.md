@@ -147,14 +147,22 @@ The template supplies user registration and user login. This phase adds what the
 - Build:
   - An admin lists pending applications, in pages.
   - An admin views one application. The licence image comes as a signed read link, never as bytes in the JSON.
-  - An admin approves an application. Approval grants the driver role and creates the driver profile.
+  - An admin approves an application. Approval grants the driver role. The approved application is the driver profile (ADR 0006).
   - An admin rejects an application with a reason.
   - The user gets an email on approval and on rejection.
 - Rules:
-  - The status change, the role grant, the driver profile, and the audit entry are in one transaction. This is a cross-module transaction. Drivers asks Users to grant the role through the Users contract.
-  - Only a pending application can be approved or rejected. Two parallel decisions give one decision.
-  - The email comes from a background listener on an `application decided` event. It is sent once, also after a retry.
-- Done when: a failure of the profile insert leaves no role, no status change, and no audit entry.
+  - The list holds pending applications only, oldest first, 20 for each page. Each row shows the applicant's name and email and no image link.
+  - The admin views an application of any status. The signed image link is valid for 5 minutes.
+  - The status change, the role grant, and the audit entry are in one transaction. This is a cross-module transaction: the Drivers Action calls the Users Action that grants the role, inside the admin action wrapper (ADR 0005).
+  - Only an admin action grants the driver role.
+  - Only a pending application can be approved or rejected. Two parallel decisions give one decision; the other gets a clear conflict error.
+  - An application whose licence has expired cannot be approved. The admin rejects it.
+  - An admin cannot approve or reject their own application.
+  - A user has at most one approved application. A unique index enforces it.
+  - The rejection reason is required, trimmed, from 1 to 1000 characters.
+  - Each decision leaves one audit entry on the application: driver_application.approved or driver_application.rejected. The audit log holds who decided and when; the application has no column for them.
+  - The email comes from a background listener on the two admin action events `DriverApplicationApproved` and `DriverApplicationRejected`. It runs after the commit. A repeated decision gets the conflict error and sends no email; the email job retries only when the send fails.
+- Done when: a failure of the role grant leaves the application pending and no audit entry; a failure of the status change leaves no role and no audit entry.
 
 #### Step 08: Driver login
 
@@ -584,6 +592,8 @@ The feature list does not decide these points. Each point is decided in the name
 | 9 | The names of the payment statuses of a trip. | 19 |
 | 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
 | 11 | A rider who removes their last payment method during a trip. | 14, 20 |
+| 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). | 09 |
+| 13 | A driver whose licence expires after approval. Nothing checks the licence again. | 09 |
 
 ## 6. Out of scope
 
