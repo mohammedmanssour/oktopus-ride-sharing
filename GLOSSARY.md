@@ -61,6 +61,20 @@ _Avoid_: Price, cost (for a trip)
 The percentage of a fare that the service keeps. The driver gets the rest.
 _Avoid_: Commission, cut
 
+## Drivers
+
+**Driver application**:
+A user's request to become a driver, with a vehicle plate, a licence number, a licence expiry date and a licence image. It is pending, approved or rejected. A user who applies again after a rejection makes a new application; the rejected one stays as it was.
+_Avoid_: Driver request, onboarding, signup
+
+**Applicant**:
+The user who submitted a driver application.
+_Avoid_: Candidate
+
+**Rejection reason**:
+The text an admin gives when they reject a driver application. The applicant can see it.
+_Avoid_: Note, comment
+
 ## Audit
 
 **Admin action**:

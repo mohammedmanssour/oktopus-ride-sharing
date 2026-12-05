@@ -133,7 +133,12 @@ The template supplies user registration and user login. This phase adds what the
   - At most one pending application for each user. A unique index enforces it. Two parallel applications give one pending application and one clear error.
   - An expired licence is refused.
   - A user with an approved application cannot apply again.
-- Done when: the parallel test leaves exactly one pending row.
+  - A licence number is unique among pending and approved applications. A rejected application frees it. Two users who apply with the same licence at once give one application and one clear error.
+  - Vehicle plates may repeat: several drivers can share a car.
+  - The licence number is stored trimmed, upper case, without spaces; the plate trimmed and upper case.
+  - The licence image is JPEG, PNG or PDF, at most 5 MB, on a private disk. A refused application leaves no stored image.
+  - Applying again makes a new application; the rejected one stays.
+- Done when: the parallel test leaves exactly one pending row for one user, and the parallel test with one licence for two users leaves exactly one row.
 
 #### Step 07: Admin review of applications
 
@@ -568,7 +573,7 @@ The feature list does not decide these points. Each point is decided in the name
 
 | # | Point | Step |
 |---|---|---|
-| 1 | The allowed types and the maximum size of the licence image. | 06 |
+| 1 | The allowed types and the maximum size of the licence image. Decided in 06: JPEG, PNG or PDF, at most 5 MB. | 06 |
 | 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
 | 3 | The value of the maps provider timeout. | 12 |
 | 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. | 11, 12 |
