@@ -6,6 +6,7 @@ use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvi
 use Modules\Audit\Listeners\RecordAdminAction;
 use Modules\Cities\Events\CityCreated;
 use Modules\Cities\Events\CityUpdated;
+use Modules\Drivers\Events\DriverApplicationApproved;
 use Modules\Users\Events\AdminGranted;
 
 class EventServiceProvider extends ServiceProvider
@@ -20,6 +21,7 @@ class EventServiceProvider extends ServiceProvider
         AdminGranted::class => [RecordAdminAction::class],
         CityCreated::class => [RecordAdminAction::class],
         CityUpdated::class => [RecordAdminAction::class],
+        DriverApplicationApproved::class => [RecordAdminAction::class],
     ];
 
     /**

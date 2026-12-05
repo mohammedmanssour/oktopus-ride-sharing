@@ -1,0 +1,209 @@
+<?php
+
+namespace Modules\Drivers\Tests\Feature\Http\Controllers;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Modules\Audit\Models\AuditEntry;
+use Modules\Drivers\Enums\DriverApplicationStatus;
+use Modules\Drivers\Exceptions\ApplicationNotPendingException;
+use Modules\Drivers\Exceptions\LicenceExpiredException;
+use Modules\Drivers\Exceptions\OwnApplicationException;
+use Modules\Drivers\Models\DriverApplication;
+use Modules\Users\Actions\GrantRole;
+use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
+use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
+use Tests\TestCase;
+
+class ApproveDriverApplicationControllerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake(DriverApplication::LicenceImageDisk);
+        Carbon::setTestNow('2027-03-10 10:00:00');
+    }
+
+    #[Test]
+    public function an_admin_approves_a_pending_application_and_the_applicant_becomes_a_driver(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertOk()
+            ->assertJsonPath('data.id', $application->id)
+            ->assertJsonPath('data.status', 'approved');
+
+        $this->assertSame(DriverApplicationStatus::Approved, $application->refresh()->status);
+        $this->assertTrue($application->user->hasRole(Role::Driver));
+    }
+
+    #[Test]
+    public function an_approval_leaves_one_audit_entry_with_the_admin_the_application_and_the_status_before_and_after(): void
+    {
+        $admin = $this->userWithRole(Role::Admin);
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertOk();
+
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($admin->id, $entry->admin_id);
+        $this->assertSame('driver_application.approved', $entry->action);
+        $this->assertSame($application->getMorphClass(), $entry->record_type);
+        $this->assertSame($application->id, $entry->record_id);
+        $this->assertSame(['status' => 'pending', 'rejection_reason' => null], $entry->original);
+        $this->assertSame(['status' => 'approved', 'rejection_reason' => null], $entry->changes);
+    }
+
+    #[Test]
+    #[TestWith(['approved'])]
+    #[TestWith(['rejected'])]
+    public function approving_a_decided_application_is_a_conflict_and_leaves_no_audit_entry(string $state): void
+    {
+        $application = DriverApplication::factory()->{$state}()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertConflict()
+            ->assertJsonPath('message', (new ApplicationNotPendingException)->getMessage());
+
+        $this->assertSame($state, $application->refresh()->status->value);
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function a_second_approval_after_the_first_committed_is_a_conflict_and_leaves_one_audit_entry(): void
+    {
+        $application = DriverApplication::factory()->create();
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+        $this->withToken($token)->postJson(route('admin.driver-applications.approve', $application))->assertOk();
+
+        $this->withToken($token)
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertConflict();
+
+        $this->assertSame(1, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function approving_a_licence_that_expired_yesterday_is_a_conflict_and_changes_nothing(): void
+    {
+        $application = DriverApplication::factory()->create(['licence_expires_at' => '2027-03-09']);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertConflict()
+            ->assertJsonPath('message', (new LicenceExpiredException)->getMessage());
+
+        $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
+        $this->assertFalse($application->user->hasRole(Role::Driver));
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function approving_a_licence_that_expires_today_is_accepted(): void
+    {
+        $application = DriverApplication::factory()->create(['licence_expires_at' => '2027-03-10']);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertOk();
+
+        $this->assertSame(DriverApplicationStatus::Approved, $application->refresh()->status);
+    }
+
+    #[Test]
+    public function an_admin_approving_their_own_application_is_forbidden_and_changes_nothing(): void
+    {
+        $admin = $this->userWithRole(Role::Admin);
+        $application = DriverApplication::factory()->for($admin)->create();
+
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertForbidden()
+            ->assertJsonPath('message', (new OwnApplicationException)->getMessage());
+
+        $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
+        $this->assertFalse($admin->hasRole(Role::Driver));
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function a_failed_role_grant_leaves_the_application_pending_and_no_audit_entry(): void
+    {
+        $application = DriverApplication::factory()->create();
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+        GrantRole::shouldRun()->andThrow(new RuntimeException('The role grant failed.'));
+
+        $this->withToken($token)
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertServerError();
+
+        $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function a_failed_status_save_leaves_the_applicant_without_the_driver_role_and_no_audit_entry(): void
+    {
+        $application = DriverApplication::factory()->create();
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+        DriverApplication::saving(fn () => throw new RuntimeException('The status save failed.'));
+
+        $this->withToken($token)
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertServerError();
+
+        $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
+        $this->assertFalse($application->user->hasRole(Role::Driver));
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function an_unknown_application_is_not_found(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', 999999))
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function a_rider_on_the_admin_panel_is_forbidden(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertForbidden();
+
+        $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
+    }
+
+    #[Test]
+    public function a_request_without_a_credential_is_unauthenticated(): void
+    {
+        $this->postJson(route('admin.driver-applications.approve', DriverApplication::factory()->create()))
+            ->assertUnauthorized();
+    }
+
+    private function userWithRole(Role $role): User
+    {
+        return GrantRole::make()->handle(User::factory()->create(), $role);
+    }
+
+    private function tokenFor(User $user, Channel $channel): string
+    {
+        return $user->createToken('app', [$channel->value])->plainTextToken;
+    }
+}

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Modules\Audit\Contracts\Auditable;
 use Modules\Drivers\database\factories\DriverApplicationFactory;
 use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Transformers\DriverApplicationTransformer;
@@ -32,7 +33,7 @@ use MohammedManssour\FileCast\UploadedFilesObserver;
  * @property-read User $user
  */
 #[ObservedBy([UploadedFilesObserver::class])]
-class DriverApplication extends Model
+class DriverApplication extends Model implements Auditable
 {
     /** @use HasFactory<DriverApplicationFactory> */
     use HasFactory;
@@ -45,6 +46,11 @@ class DriverApplication extends Model
     public const string PendingUserIndex = 'driver_applications_pending_user_unique';
 
     public const string ActiveLicenceIndex = 'driver_applications_active_licence_unique';
+
+    /**
+     * One approved application per user: the approved application is the driver profile (ADR 0006).
+     */
+    public const string ApprovedUserIndex = 'driver_applications_approved_user_unique';
 
     /**
      * @var list<string>
@@ -77,6 +83,19 @@ class DriverApplication extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The application's values in an audit entry: its decision, never the licence image path.
+     *
+     * @return array{status: string, rejection_reason: ?string}
+     */
+    public function toAuditableArray(): array
+    {
+        return [
+            'status' => $this->status->value,
+            'rejection_reason' => $this->rejection_reason,
+        ];
     }
 
     public static function transformer(): DriverApplicationTransformer
