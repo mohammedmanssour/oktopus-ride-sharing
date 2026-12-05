@@ -1,8 +1,8 @@
 <?php
 
+use Modules\Drivers\Http\Controllers\Admin\ApproveDriverApplicationController;
 use Modules\Drivers\Http\Controllers\Admin\DriverApplicationsController;
-use Modules\Drivers\Http\Controllers\ApproveDriverApplicationController;
-use Modules\Drivers\Http\Controllers\RejectDriverApplicationController;
+use Modules\Drivers\Http\Controllers\Admin\RejectDriverApplicationController;
 
 Route::middleware('admin-panel')->group(function () {
     Route::get('driver-applications', [DriverApplicationsController::class, 'index'])->name('driver-applications.index');

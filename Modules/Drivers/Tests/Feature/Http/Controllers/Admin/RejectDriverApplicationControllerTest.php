@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\Drivers\Tests\Feature\Http\Controllers;
+namespace Modules\Drivers\Tests\Feature\Http\Controllers\Admin;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -14,10 +14,9 @@ use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Drivers\Notifications\DriverApplicationDecidedNotification;
-use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
-use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -26,6 +25,7 @@ use Tests\TestCase;
 
 class RejectDriverApplicationControllerTest extends TestCase
 {
+    use CreatesUsersWithRoles;
     use RefreshDatabase;
 
     private const string Reason = 'The licence image is blurred.';
@@ -182,6 +182,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
         DriverApplication::saving(fn () => throw new RuntimeException('The status save failed.'));
+        $this->beforeApplicationDestroyed(fn () => DriverApplication::flushEventListeners());
 
         $this->withToken($token)
             ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
@@ -238,15 +239,5 @@ class RejectDriverApplicationControllerTest extends TestCase
     {
         $this->postJson(route('admin.driver-applications.reject', DriverApplication::factory()->create()), ['rejection_reason' => self::Reason])
             ->assertUnauthorized();
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
-    }
-
-    private function tokenFor(User $user, Channel $channel): string
-    {
-        return $user->createToken('app', [$channel->value])->plainTextToken;
     }
 }

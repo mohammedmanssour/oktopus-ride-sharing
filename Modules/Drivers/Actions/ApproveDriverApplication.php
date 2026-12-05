@@ -5,9 +5,7 @@ namespace Modules\Drivers\Actions;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Drivers\Enums\DriverApplicationStatus;
-use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\LicenceExpiredException;
-use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Role;
@@ -27,7 +25,8 @@ class ApproveDriverApplication
 
     public function handle(DriverApplication $application, User $admin): DriverApplication
     {
-        $this->ensureApplicationMayBeApproved($application, $admin);
+        $application->ensureDecidableBy($admin);
+        $this->ensureLicenceIsValid($application);
 
         $application->status = DriverApplicationStatus::Approved;
         $application->save();
@@ -38,18 +37,10 @@ class ApproveDriverApplication
     }
 
     /**
-     * Only a pending application, of another user, with a licence valid today (app time zone) can be approved.
+     * Only an application with a licence valid today (app time zone) can be approved.
      */
-    private function ensureApplicationMayBeApproved(DriverApplication $application, User $admin): void
+    private function ensureLicenceIsValid(DriverApplication $application): void
     {
-        if ($application->status !== DriverApplicationStatus::Pending) {
-            throw new ApplicationNotPendingException;
-        }
-
-        if ($application->user_id === $admin->id) {
-            throw new OwnApplicationException;
-        }
-
         if ($application->licence_expires_at->lt(today())) {
             throw new LicenceExpiredException;
         }

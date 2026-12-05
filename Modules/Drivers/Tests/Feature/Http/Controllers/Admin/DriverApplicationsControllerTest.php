@@ -6,16 +6,17 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Modules\Drivers\Models\DriverApplication;
-use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class DriverApplicationsControllerTest extends TestCase
 {
+    use CreatesUsersWithRoles;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -260,15 +261,5 @@ class DriverApplicationsControllerTest extends TestCase
 
         $this->getJson(route('admin.driver-applications.show', $application))
             ->assertUnauthorized();
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
-    }
-
-    private function tokenFor(User $user, Channel $channel): string
-    {
-        return $user->createToken('app', [$channel->value])->plainTextToken;
     }
 }

@@ -5,11 +5,11 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
-use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -17,7 +17,8 @@ use Tests\TestCase;
 
 class AdminLoginControllerTest extends TestCase
 {
-    use RefreshDatabase,
+    use CreatesUsersWithRoles,
+        RefreshDatabase,
         StartsNextRequest;
 
     private const array FROM_FRONTEND = ['Referer' => 'http://localhost'];
@@ -120,11 +121,6 @@ class AdminLoginControllerTest extends TestCase
             UserLoggedIn::class,
             fn (UserLoggedIn $event) => $event->user->is($admin) && $event->channel === Channel::AdminPanel,
         );
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
     }
 
     private function throttleKey(User $user): string

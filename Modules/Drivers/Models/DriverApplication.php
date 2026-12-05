@@ -10,6 +10,8 @@ use Illuminate\Support\Carbon;
 use Modules\Audit\Contracts\Auditable;
 use Modules\Drivers\database\factories\DriverApplicationFactory;
 use Modules\Drivers\Enums\DriverApplicationStatus;
+use Modules\Drivers\Exceptions\ApplicationNotPendingException;
+use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Transformers\DriverApplicationTransformer;
 use Modules\Users\Models\User;
 use MohammedManssour\FileCast\File;
@@ -83,6 +85,23 @@ class DriverApplication extends Model implements Auditable
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Only a pending application of another user can be approved or rejected.
+     *
+     * @throws ApplicationNotPendingException
+     * @throws OwnApplicationException
+     */
+    public function ensureDecidableBy(User $admin): void
+    {
+        if ($this->status !== DriverApplicationStatus::Pending) {
+            throw new ApplicationNotPendingException;
+        }
+
+        if ($this->user_id === $admin->id) {
+            throw new OwnApplicationException;
+        }
     }
 
     /**

@@ -17,9 +17,17 @@ class DriverApplicationRejected extends AdminAction
      * @param  array<string, mixed>  $changes  the application's audit values after the rejection, see DriverApplication::toAuditableArray()
      * @param  array<string, mixed>  $original  the application's audit values before the rejection
      */
-    public function __construct(User $admin, DriverApplication $application, array $changes, array $original)
+    public function __construct(User $admin, private readonly DriverApplication $application, array $changes, array $original)
     {
         parent::__construct($admin, $application, $changes, $original);
+    }
+
+    /**
+     * The rejected application: the record this event carries, typed.
+     */
+    public function application(): DriverApplication
+    {
+        return $this->application;
     }
 
     public function action(): string

@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\Drivers\Http\Controllers;
+namespace Modules\Drivers\Http\Controllers\Admin;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;

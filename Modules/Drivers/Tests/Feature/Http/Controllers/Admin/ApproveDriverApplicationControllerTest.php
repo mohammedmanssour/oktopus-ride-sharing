@@ -1,6 +1,6 @@
 <?php
 
-namespace Modules\Drivers\Tests\Feature\Http\Controllers;
+namespace Modules\Drivers\Tests\Feature\Http\Controllers\Admin;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -16,7 +16,7 @@ use Modules\Drivers\Notifications\DriverApplicationDecidedNotification;
 use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
-use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -24,6 +24,7 @@ use Tests\TestCase;
 
 class ApproveDriverApplicationControllerTest extends TestCase
 {
+    use CreatesUsersWithRoles;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -188,6 +189,7 @@ class ApproveDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
         DriverApplication::saving(fn () => throw new RuntimeException('The status save failed.'));
+        $this->beforeApplicationDestroyed(fn () => DriverApplication::flushEventListeners());
 
         $this->withToken($token)
             ->postJson(route('admin.driver-applications.approve', $application))
@@ -223,15 +225,5 @@ class ApproveDriverApplicationControllerTest extends TestCase
     {
         $this->postJson(route('admin.driver-applications.approve', DriverApplication::factory()->create()))
             ->assertUnauthorized();
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
-    }
-
-    private function tokenFor(User $user, Channel $channel): string
-    {
-        return $user->createToken('app', [$channel->value])->plainTextToken;
     }
 }

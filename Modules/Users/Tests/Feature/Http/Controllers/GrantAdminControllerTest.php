@@ -12,13 +12,15 @@ use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class GrantAdminControllerTest extends TestCase
 {
-    use RefreshDatabase,
+    use CreatesUsersWithRoles,
+        RefreshDatabase,
         StartsNextRequest;
 
     #[Test]
@@ -216,15 +218,5 @@ class GrantAdminControllerTest extends TestCase
         $this->withToken($riderToken)
             ->putJson(route('admin.users.roles.admin.grant', $this->userWithRole(Role::Rider)))
             ->assertOk();
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
-    }
-
-    private function tokenFor(User $user, Channel $channel): string
-    {
-        return $user->createToken('app', [$channel->value])->plainTextToken;
     }
 }

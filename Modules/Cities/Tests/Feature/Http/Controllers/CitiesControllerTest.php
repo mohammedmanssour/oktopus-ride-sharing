@@ -15,16 +15,16 @@ use Modules\Cities\Actions\UpdateCity;
 use Modules\Cities\Data\CityData;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
-use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
-use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class CitiesControllerTest extends TestCase
 {
+    use CreatesUsersWithRoles;
     use RefreshDatabase;
     use StartsNextRequest;
 
@@ -570,15 +570,5 @@ class CitiesControllerTest extends TestCase
             'minimum_fare' => 1500,
             'platform_fee' => 12.5,
         ];
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
-    }
-
-    private function tokenFor(User $user, Channel $channel): string
-    {
-        return $user->createToken('app', [$channel->value])->plainTextToken;
     }
 }

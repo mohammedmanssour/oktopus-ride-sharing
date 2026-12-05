@@ -6,15 +6,16 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Modules\Users\Actions\AttemptAdminLogin;
-use Modules\Users\Actions\GrantRole;
 use Modules\Users\Data\LoginData;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class AttemptAdminLoginTest extends TestCase
 {
+    use CreatesUsersWithRoles;
     use RefreshDatabase;
 
     #[Test]
@@ -54,11 +55,6 @@ class AttemptAdminLoginTest extends TestCase
 
         $this->assertFalse(Auth::check());
         $this->assertNull(session('channel'));
-    }
-
-    private function userWithRole(Role $role): User
-    {
-        return GrantRole::make()->handle(User::factory()->create(), $role);
     }
 
     private function loginData(User $user, bool $fromFrontend): LoginData
