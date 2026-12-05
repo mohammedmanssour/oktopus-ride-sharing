@@ -4,6 +4,7 @@ namespace Modules\Drivers\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Modules\Audit\Models\AuditEntry;
 use Modules\Drivers\Enums\DriverApplicationStatus;
@@ -11,6 +12,7 @@ use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\LicenceExpiredException;
 use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Models\DriverApplication;
+use Modules\Drivers\Notifications\DriverApplicationDecidedNotification;
 use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
@@ -30,6 +32,25 @@ class ApproveDriverApplicationControllerTest extends TestCase
 
         Storage::fake(DriverApplication::LicenceImageDisk);
         Carbon::setTestNow('2027-03-10 10:00:00');
+        Notification::fake();
+    }
+
+    #[Test]
+    public function an_approval_sends_the_applicant_one_approval_email(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approve', $application))
+            ->assertOk();
+
+        Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
+        Notification::assertSentTo(
+            $application->user,
+            fn (DriverApplicationDecidedNotification $notification): bool => $notification->application->is($application)
+                && $notification->application->status === DriverApplicationStatus::Approved,
+        );
+        Notification::assertCount(1);
     }
 
     #[Test]
@@ -71,7 +92,7 @@ class ApproveDriverApplicationControllerTest extends TestCase
     #[Test]
     #[TestWith(['approved'])]
     #[TestWith(['rejected'])]
-    public function approving_a_decided_application_is_a_conflict_and_leaves_no_audit_entry(string $state): void
+    public function approving_a_decided_application_is_a_conflict_and_leaves_no_audit_entry_and_sends_no_email(string $state): void
     {
         $application = DriverApplication::factory()->{$state}()->create();
 
@@ -82,10 +103,11 @@ class ApproveDriverApplicationControllerTest extends TestCase
 
         $this->assertSame($state, $application->refresh()->status->value);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
-    public function a_second_approval_after_the_first_committed_is_a_conflict_and_leaves_one_audit_entry(): void
+    public function a_second_approval_after_the_first_committed_is_a_conflict_and_leaves_one_audit_entry_and_one_email(): void
     {
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
@@ -96,10 +118,11 @@ class ApproveDriverApplicationControllerTest extends TestCase
             ->assertConflict();
 
         $this->assertSame(1, AuditEntry::query()->count());
+        Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
     }
 
     #[Test]
-    public function approving_a_licence_that_expired_yesterday_is_a_conflict_and_changes_nothing(): void
+    public function approving_a_licence_that_expired_yesterday_is_a_conflict_and_changes_nothing_and_sends_no_email(): void
     {
         $application = DriverApplication::factory()->create(['licence_expires_at' => '2027-03-09']);
 
@@ -111,6 +134,7 @@ class ApproveDriverApplicationControllerTest extends TestCase
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertFalse($application->user->hasRole(Role::Driver));
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
@@ -126,7 +150,7 @@ class ApproveDriverApplicationControllerTest extends TestCase
     }
 
     #[Test]
-    public function an_admin_approving_their_own_application_is_forbidden_and_changes_nothing(): void
+    public function an_admin_approving_their_own_application_is_forbidden_and_changes_nothing_and_sends_no_email(): void
     {
         $admin = $this->userWithRole(Role::Admin);
         $application = DriverApplication::factory()->for($admin)->create();
@@ -139,10 +163,11 @@ class ApproveDriverApplicationControllerTest extends TestCase
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertFalse($admin->hasRole(Role::Driver));
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
-    public function a_failed_role_grant_leaves_the_application_pending_and_no_audit_entry(): void
+    public function a_failed_role_grant_leaves_the_application_pending_and_no_audit_entry_and_sends_no_email(): void
     {
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
@@ -154,6 +179,7 @@ class ApproveDriverApplicationControllerTest extends TestCase
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]

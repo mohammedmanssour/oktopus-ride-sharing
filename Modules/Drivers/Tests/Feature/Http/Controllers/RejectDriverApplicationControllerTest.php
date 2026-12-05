@@ -5,6 +5,7 @@ namespace Modules\Drivers\Tests\Feature\Http\Controllers;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Modules\Audit\Models\AuditEntry;
@@ -12,6 +13,7 @@ use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Models\DriverApplication;
+use Modules\Drivers\Notifications\DriverApplicationDecidedNotification;
 use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
@@ -34,6 +36,26 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         Storage::fake(DriverApplication::LicenceImageDisk);
         Carbon::setTestNow('2027-03-10 10:00:00');
+        Notification::fake();
+    }
+
+    #[Test]
+    public function a_rejection_sends_the_applicant_one_rejection_email_with_the_reason(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->assertOk();
+
+        Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
+        Notification::assertSentTo(
+            $application->user,
+            fn (DriverApplicationDecidedNotification $notification): bool => $notification->application->is($application)
+                && $notification->application->status === DriverApplicationStatus::Rejected
+                && $notification->application->rejection_reason === self::Reason,
+        );
+        Notification::assertCount(1);
     }
 
     #[Test]
@@ -77,7 +99,7 @@ class RejectDriverApplicationControllerTest extends TestCase
 
     #[Test]
     #[DataProvider('invalidReasonProvider')]
-    public function an_invalid_reason_is_unprocessable_and_changes_nothing(mixed $reason): void
+    public function an_invalid_reason_is_unprocessable_and_changes_nothing_and_sends_no_email(mixed $reason): void
     {
         $application = DriverApplication::factory()->create();
 
@@ -88,6 +110,7 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     /**
@@ -105,7 +128,7 @@ class RejectDriverApplicationControllerTest extends TestCase
     #[Test]
     #[TestWith(['approved'])]
     #[TestWith(['rejected'])]
-    public function rejecting_a_decided_application_is_a_conflict_and_leaves_no_audit_entry(string $state): void
+    public function rejecting_a_decided_application_is_a_conflict_and_leaves_no_audit_entry_and_sends_no_email(string $state): void
     {
         $application = DriverApplication::factory()->{$state}()->create();
 
@@ -116,10 +139,11 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         $this->assertSame($state, $application->refresh()->status->value);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
-    public function a_second_rejection_after_the_first_committed_is_a_conflict_and_leaves_one_audit_entry(): void
+    public function a_second_rejection_after_the_first_committed_is_a_conflict_and_leaves_one_audit_entry_and_one_email(): void
     {
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
@@ -133,10 +157,11 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         $this->assertSame(self::Reason, $application->refresh()->rejection_reason);
         $this->assertSame(1, AuditEntry::query()->count());
+        Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
     }
 
     #[Test]
-    public function an_admin_rejecting_their_own_application_is_forbidden_and_changes_nothing(): void
+    public function an_admin_rejecting_their_own_application_is_forbidden_and_changes_nothing_and_sends_no_email(): void
     {
         $admin = $this->userWithRole(Role::Admin);
         $application = DriverApplication::factory()->for($admin)->create();
@@ -148,10 +173,11 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
-    public function a_failed_status_save_leaves_no_audit_entry(): void
+    public function a_failed_status_save_leaves_no_audit_entry_and_sends_no_email(): void
     {
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
@@ -163,6 +189,7 @@ class RejectDriverApplicationControllerTest extends TestCase
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
         $this->assertSame(0, AuditEntry::query()->count());
+        Notification::assertNothingSent();
     }
 
     #[Test]
