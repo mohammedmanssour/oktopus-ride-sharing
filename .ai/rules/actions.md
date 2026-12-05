@@ -28,3 +28,6 @@ Pass a model, enum or scalar to `handle()` as its own parameter: `GrantRole::mak
 
 ## Actions never dispatch events
 An Action must not dispatch events (`event()`, `Event::dispatch()`, `SomeEvent::dispatch()`). The caller, usually the controller, dispatches the event after the Action returns: `$user = RegisterUser::make()->handle($request->toDTO()); event(new Registered($user));`. Assert the event in the controller feature test, not in the Action test.
+
+## Actions use only AsObject and AsFake
+An Action uses the `AsObject` and `AsFake` traits and nothing else from laravel-actions. A listener, job, command or controller is its own class that calls the Action: see [[a-listener-is-a-thin-adapter-around-an-action]]. `tests/Unit/Architecture/ActionsUseOnlyObjectAndFakeTest.php` enforces it.

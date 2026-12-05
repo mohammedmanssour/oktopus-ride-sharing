@@ -11,3 +11,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | **/routes/** | .ai/rules/routes.md |
 | **/*RequestTest.php | .ai/rules/testing.md |
 | **/Tests/Feature/** | .ai/rules/feature-tests.md |
+| **/Listeners/** | .ai/rules/listeners.md |
+| **/Events/** | .ai/rules/events.md |
+| **/Contracts/**, **/Models/** | .ai/rules/contracts.md |
+| **/*.php | .ai/rules/types.md |

@@ -3,7 +3,7 @@
 namespace Modules\Cities\Tests\Unit\Models;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Modules\Cities\Exceptions\TariffIsImmutable;
+use Modules\Cities\Exceptions\TariffImmutableException;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Support\Money;
 use Money\Currency;
@@ -22,7 +22,7 @@ class TariffTest extends TestCase
         try {
             $tariff->update(['base_fare' => Money::fromInt(900, new Currency('AED'))]);
             $this->fail('A tariff update was not refused.');
-        } catch (TariffIsImmutable) {
+        } catch (TariffImmutableException) {
         }
 
         $this->assertSame('500', $tariff->fresh()->base_fare->getAmount());
@@ -33,7 +33,7 @@ class TariffTest extends TestCase
     {
         $tariff = Tariff::factory()->create(['currency' => 'AED', 'base_fare' => Money::fromInt(500, new Currency('AED'))]);
 
-        $this->expectException(TariffIsImmutable::class);
+        $this->expectException(TariffImmutableException::class);
 
         Tariff::withoutEvents(fn () => $tariff->update(['base_fare' => Money::fromInt(900, new Currency('AED'))]));
     }

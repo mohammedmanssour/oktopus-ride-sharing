@@ -11,6 +11,8 @@ use PHPUnit\Framework\TestCase;
  */
 class RolesAreGrantedOnlyThroughGrantRoleTest extends TestCase
 {
+    use ScansPhpFiles;
+
     #[Test]
     public function app_code_never_calls_spatie_role_writers(): void
     {
@@ -61,22 +63,5 @@ class RolesAreGrantedOnlyThroughGrantRoleTest extends TestCase
         }
 
         return $violations;
-    }
-
-    /**
-     * @return iterable<string>
-     */
-    private function phpFiles(string $directory): iterable
-    {
-        $files = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
-            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
-            fn (\SplFileInfo $file): bool => ! ($file->isDir() && in_array($file->getFilename(), ['Tests', 'vendor', 'node_modules'], true)),
-        ));
-
-        foreach ($files as $file) {
-            if ($file->getExtension() === 'php') {
-                yield $file->getPathname();
-            }
-        }
     }
 }

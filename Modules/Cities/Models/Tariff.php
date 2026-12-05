@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Modules\Cities\Data\TariffData;
 use Modules\Cities\database\factories\TariffFactory;
-use Modules\Cities\Exceptions\TariffIsImmutable;
+use Modules\Cities\Exceptions\TariffImmutableException;
 use Modules\Shared\Casts\Money as MoneyCast;
 use Modules\Shared\Casts\Percentage as PercentageCast;
 use Modules\Shared\Support\Money;
@@ -83,11 +83,11 @@ class Tariff extends Model
      *
      * @param  Builder<static>  $query
      *
-     * @throws TariffIsImmutable
+     * @throws TariffImmutableException
      */
     protected function performUpdate(Builder $query): never
     {
-        throw TariffIsImmutable::cannotUpdate($this->getKey());
+        throw TariffImmutableException::cannotUpdate($this->getKey());
     }
 
     protected static function newFactory(): TariffFactory
