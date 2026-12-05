@@ -9,6 +9,7 @@ use Modules\Audit\Support\AuditAdminAction;
 use Modules\Drivers\Actions\ApproveDriverApplication;
 use Modules\Drivers\Events\DriverApplicationApproved;
 use Modules\Drivers\Models\DriverApplication;
+use Modules\Drivers\Transformers\AdminDriverApplicationTransformer;
 
 /**
  * An admin approves a pending driver application. The status change, the driver role and the audit entry commit together.
@@ -24,9 +25,6 @@ class ApproveDriverApplicationController extends Controller
             ->makeEventUsing(fn (DriverApplication $result, array $changes, array $original): DriverApplicationApproved => new DriverApplicationApproved($request->user(), $result, $changes, $original))
             ->watch(fn (): DriverApplication => ApproveDriverApplication::make()->handle($driverApplication, $request->user()));
 
-        return fractal()
-            ->item($application)
-            ->transformWith(DriverApplication::transformer())
-            ->respond();
+        return fractal($application, new AdminDriverApplicationTransformer)->respond();
     }
 }

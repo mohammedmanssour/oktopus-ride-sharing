@@ -41,7 +41,9 @@ class ApproveDriverApplicationControllerTest extends TestCase
             ->postJson(route('admin.driver-applications.approve', $application))
             ->assertOk()
             ->assertJsonPath('data.id', $application->id)
-            ->assertJsonPath('data.status', 'approved');
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.applicant.id', $application->user_id)
+            ->assertJsonMissingPath('data.licence_image');
 
         $this->assertSame(DriverApplicationStatus::Approved, $application->refresh()->status);
         $this->assertTrue($application->user->hasRole(Role::Driver));
