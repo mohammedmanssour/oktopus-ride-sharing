@@ -27,7 +27,7 @@ See [[every-formrequest-exposes-todto]] and [[wrap-multi-step-controller-work-in
 Pass a model, enum or scalar to `handle()` as its own parameter: `GrantRole::make()->handle($user, Role::Rider)`. Do not wrap them in a Data object. Use a `{Thing}Data` object only for an input payload, and keep the model as a separate parameter: `handle(User $user, ProfileData $data)`.
 
 ## Actions never dispatch events
-An Action must not dispatch events (`event()`, `Event::dispatch()`, `SomeEvent::dispatch()`). The caller, usually the controller, dispatches the event after the Action returns: `$user = RegisterUser::make()->handle($request->toDTO()); event(new Registered($user));`. Assert the event in the controller feature test, not in the Action test.
+An Action must not dispatch events (`event()`, `Event::dispatch()`, `SomeEvent::dispatch()`). The caller, usually the controller, dispatches the event after the Action returns: `$user = RegisterUser::make()->handle($request->toDTO()); event(new Registered($user));`. Assert the event in the controller feature test, not in the Action test. For an admin action the controller hands the Action to `AuditAdminAction`, which dispatches the `AdminAction` event after the Action returns (docs/adr/0005-admin-actions-audited-inside-the-transaction.md); the Action still dispatches nothing.
 
 ## Actions use only AsObject and AsFake
 An Action uses the `AsObject` and `AsFake` traits and nothing else from laravel-actions. A listener, job, command or controller is its own class that calls the Action: see [[a-listener-is-a-thin-adapter-around-an-action]]. `tests/Unit/Architecture/ActionsUseOnlyObjectAndFakeTest.php` enforces it.

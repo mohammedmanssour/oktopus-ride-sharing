@@ -13,8 +13,8 @@ class AdminGranted extends AdminAction
     /**
      * @param  User  $admin  the admin who granted the role
      * @param  User  $user  the user who was granted the role
-     * @param  array{roles: list<string>}  $changes  the user's roles after the grant
-     * @param  array{roles: list<string>}  $original  the user's roles before the grant
+     * @param  array<string, mixed>  $changes  the user's audit values after the grant, see User::toAuditableArray()
+     * @param  array<string, mixed>  $original  the user's audit values before the grant
      */
     public function __construct(User $admin, User $user, array $changes, array $original)
     {

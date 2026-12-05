@@ -5,6 +5,7 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Modules\Audit\Models\AuditEntry;
 use Modules\Users\Actions\GrantRole;
@@ -93,6 +94,25 @@ class GrantAdminControllerTest extends TestCase
             ->putJson(route('admin.users.roles.admin.grant', $existingAdmin))
             ->assertOk();
 
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function a_grant_to_a_user_who_became_an_admin_after_the_request_loaded_them_leaves_no_audit_entry(): void
+    {
+        $rider = $this->userWithRole(Role::Rider);
+        Route::bind('user', function (string $id): User {
+            $user = User::query()->with('roles')->findOrFail($id);
+            GrantRole::make()->handle(User::query()->findOrFail($id), Role::Admin);
+
+            return $user;
+        });
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.users.roles.admin.grant', $rider))
+            ->assertOk();
+
+        $this->assertTrue($rider->hasRole(Role::Admin));
         $this->assertSame(0, AuditEntry::query()->count());
     }
 

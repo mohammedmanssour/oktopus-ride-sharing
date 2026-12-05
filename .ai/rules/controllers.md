@@ -19,6 +19,8 @@ event(new Registered($user));
 
 See [[actions-never-dispatch-events]].
 
+Exception — an admin action: the controller does not call the Action and dispatch the event. It calls `Modules\Audit\Support\AuditAdminAction` once, with the Action in `watch()`; the wrapper holds the transaction, runs the Action and dispatches the `AdminAction` event (docs/adr/0005-admin-actions-audited-inside-the-transaction.md). See `GrantAdminController`.
+
 Actions live in `app/Actions/` (main app) or `Modules/{Module}/Actions/` (modules). Name them for the job: `CreateProduct`, not `ProductAction`. Test the Action directly; the controller test then only checks wiring.
 
 Always invoke an Action with `make()` then `handle()`:

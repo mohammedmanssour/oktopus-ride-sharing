@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Modules\Audit\Models\AuditEntry;
 use Modules\Cities\Actions\CreateCity;
@@ -237,6 +238,42 @@ class CitiesControllerTest extends TestCase
             ->assertOk();
 
         $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function a_failed_audit_write_keeps_the_city_change_answers_ok_and_reports_the_error(): void
+    {
+        Exceptions::fake();
+        $city = $this->dubaiCity();
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+        Schema::drop('audit_entries');
+
+        $this->withToken($token)
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City'])
+            ->assertOk();
+
+        $this->assertSame('Dubai City', $city->refresh()->name);
+        Exceptions::assertReported(QueryException::class);
+    }
+
+    #[Test]
+    public function the_audit_entry_before_holds_the_name_changed_after_the_request_loaded_the_city(): void
+    {
+        $city = $this->dubaiCity();
+        Route::bind('city', function (string $id): City {
+            $city = City::query()->findOrFail($id);
+            City::query()->whereKey($id)->update(['name' => 'Dubai Old Town']);
+
+            return $city;
+        });
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City'])
+            ->assertOk();
+
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($this->dubaiAuditValues($city->current_tariff_id, name: 'Dubai Old Town'), $entry->original);
+        $this->assertSame($this->dubaiAuditValues($city->current_tariff_id, name: 'Dubai City'), $entry->changes);
     }
 
     #[Test]

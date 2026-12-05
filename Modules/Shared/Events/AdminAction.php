@@ -2,19 +2,20 @@
 
 namespace Modules\Shared\Events;
 
-use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Events\Dispatchable;
 use Modules\Audit\Contracts\Auditable;
 use Modules\Users\Models\User;
 
 /**
- * An event published after an admin action commits. The Audit module turns each one into an audit entry.
+ * An event published inside an admin action's transaction, by Modules\Audit\Support\AuditAdminAction.
+ * The Audit module turns each one into an audit entry in the same transaction. A listener that sends
+ * email, calls an outside service or queues a job implements ShouldHandleEventsAfterCommit.
  *
  * It lives in Shared so the acting modules do not depend on Audit. Each module defines its record's
  * audit values as an allow-list; they never hold a secret, a password hash or a token.
  */
-abstract class AdminAction implements ShouldDispatchAfterCommit
+abstract class AdminAction
 {
     use Dispatchable;
 

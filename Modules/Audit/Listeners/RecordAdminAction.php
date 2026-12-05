@@ -8,14 +8,12 @@ use Modules\Shared\Events\AdminAction;
 use Throwable;
 
 /**
- * Turns each admin action event into an audit entry, synchronously, after the action committed.
+ * Turns each admin action event into an audit entry, synchronously, inside the admin action's
+ * transaction (Modules\Audit\Support\AuditAdminAction opens it).
  *
- * A failed write is reported and swallowed: the change already committed, so the admin's
- * request must still succeed. Step 05 calls the action inside the action's transaction and
- * removes this listener.
- *
- * The write runs in its own transaction, a savepoint when one is already open, so a
- * surrounding transaction stays usable when the write fails.
+ * The write runs in its own transaction, a savepoint, so a failed write rolls back alone and the
+ * admin change still commits. A failed write is reported and swallowed: the audit log never blocks
+ * an admin. See docs/adr/0005-admin-actions-audited-inside-the-transaction.md.
  */
 class RecordAdminAction
 {

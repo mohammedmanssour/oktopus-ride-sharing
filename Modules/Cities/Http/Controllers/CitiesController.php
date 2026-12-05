@@ -4,6 +4,7 @@ namespace Modules\Cities\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
+use Modules\Audit\Support\AuditAdminAction;
 use Modules\Cities\Actions\CreateCity;
 use Modules\Cities\Actions\UpdateCity;
 use Modules\Cities\Events\CityCreated;
@@ -40,12 +41,14 @@ class CitiesController extends Controller
     }
 
     /**
-     * An admin creates a city with its first tariff. Publishes CityCreated after the city commits.
+     * An admin creates a city with its first tariff. Publishes CityCreated inside the create's transaction.
      */
     public function store(StoreCityRequest $request): JsonResponse
     {
-        $city = CreateCity::make()->handle($request->toDTO());
-        event(new CityCreated($request->user(), $city, $city->toAuditableArray()));
+        $city = AuditAdminAction::make()
+            ->setChangesUsing(fn (City $result): array => $result->toAuditableArray())
+            ->makeEventUsing(fn (City $result, array $changes): CityCreated => new CityCreated($request->user(), $result, $changes))
+            ->watch(fn (): City => CreateCity::make()->handle($request->toDTO()));
 
         return fractal()
             ->item($city)
@@ -55,13 +58,16 @@ class CitiesController extends Controller
 
     /**
      * An admin updates a city's name and tariff. New prices make a new tariff.
-     * Publishes CityUpdated after the change commits; the audit log skips a no-op.
+     * Publishes CityUpdated inside the change's transaction; the audit log skips a no-op.
      */
     public function update(UpdateCityRequest $request, City $city): JsonResponse
     {
-        $original = $city->toAuditableArray();
-        $city = UpdateCity::make()->handle($city, $request->toDTO());
-        event(new CityUpdated($request->user(), $city, $city->toAuditableArray(), $original));
+        $city = AuditAdminAction::make()
+            ->lock($city)
+            ->setOriginalUsing(fn (): array => $city->toAuditableArray())
+            ->setChangesUsing(fn (City $result): array => $result->toAuditableArray())
+            ->makeEventUsing(fn (City $result, array $changes, array $original): CityUpdated => new CityUpdated($request->user(), $result, $changes, $original))
+            ->watch(fn (): City => UpdateCity::make()->handle($city, $request->toDTO()));
 
         return fractal()
             ->item($city)
