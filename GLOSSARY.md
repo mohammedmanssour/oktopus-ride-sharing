@@ -17,7 +17,7 @@ A user who requests trips. Every new user is a rider.
 _Avoid_: Passenger, customer
 
 **Driver**:
-A user whose driver application was approved, and who accepts trips.
+A user whose driver application was approved, and who accepts trips while their licence is valid.
 _Avoid_: Captain, chauffeur
 
 **Admin**:
@@ -78,6 +78,30 @@ _Avoid_: Candidate
 **Rejection reason**:
 The text an admin gives when they reject a driver application. The applicant can see it.
 _Avoid_: Note, comment
+
+**Driver status**:
+What a driver is doing now: offline, online or busy. A driver who has never gone online is offline.
+_Avoid_: Availability, state, presence
+
+**Online**:
+A driver who can accept a trip.
+
+**Offline**:
+A driver who cannot accept a trip and does not send a position.
+
+**Busy**:
+A driver who has a trip. A busy driver cannot go offline; the trip ends the busy status.
+
+**Status history**:
+Every change of a driver's status, with the time it started. Entries are only ever added; none is changed or removed. The newest entry is the driver status.
+_Avoid_: Status log, activity
+
+**Position**:
+A driver's last known location, as the server received it. A driver has one position at most; a new position replaces it.
+_Avoid_: Location (for the stored value), GPS
+
+**Stale position**:
+A position received more than 30 seconds ago.
 
 ## Audit
 

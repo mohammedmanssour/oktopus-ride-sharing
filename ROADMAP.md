@@ -179,20 +179,22 @@ The template supplies user registration and user login. This phase adds what the
 
 #### Step 09: Driver status and positions
 
-- Module: Drivers. Features: F20, F21, F22, F23, F25, F26.
+- Module: Drivers. Features: F20, F21, F22, F23, F25.
 - Depends on: 08.
 - Build:
   - A driver goes online and offline. The states are offline, online, busy.
   - A driver sends their current position.
   - A driver views their own position.
-  - Any user views the public profile of a driver: vehicle plate and status.
-  - The Drivers contract for Trips: is the driver online, mark busy, release to online, read the position.
+  - An `active-driver` middleware on every Drivers route of the driver app.
 - Rules:
   - A busy driver cannot go offline.
+  - Each status change adds one row to the status history. No row changes. A request that changes nothing adds no row. A driver with no row is offline.
+  - Each new row names the row it replaces. A unique index lets one row replace a given row. A parallel change gets a clear conflict error (ADR 0007).
   - The app keeps one position row for each driver. An update replaces it.
+  - Only an online or busy driver sends a position. The position time is the server time when the request arrives.
   - A position is stale when it is older than 30 seconds. The app computes this at read time, with a clock that tests can set.
-  - The public profile shows no position, no licence data, and no email.
-- Done when: 1,000 position updates from one driver leave one row.
+  - `active-driver` refuses a user with no driver profile, or with a licence that expired before today. A refused online driver stays online.
+- Done when: 1,000 position updates from one driver leave one row; two parallel status changes for one driver leave one new history row.
 
 ---
 
@@ -283,6 +285,8 @@ The template supplies user registration and user login. This phase adds what the
 - Rules:
   - Only a driver who is online can accept. An offline or busy driver gets a clear error.
   - A trip that is not in the state "requested" cannot be accepted.
+  - The accept route uses `active-driver`.
+  - Mark busy is a Drivers Action. Trips calls it directly.
 - Done when: an online driver accepts a requested trip; an offline driver is refused.
 
 #### Step 16: Exactly one winner
@@ -318,7 +322,7 @@ The template supplies user registration and user login. This phase adds what the
 
 #### Step 18: Cancellation and access
 
-- Module: Trips, with Drivers. Features: F43, F44, F45, F24, F42 (cancellation).
+- Module: Trips, with Drivers. Features: F43, F44, F45, F24, F26, F42 (cancellation).
 - Depends on: 17.
 - Build:
   - A rider cancels a trip before pickup.
@@ -326,6 +330,7 @@ The template supplies user registration and user login. This phase adds what the
   - A cancellation releases the driver to online, in the same transaction.
   - The rider and the driver of a trip view it.
   - The rider views the position of the driver of their current trip, with the stale mark.
+  - The rider views the vehicle plate of the driver of their current trip.
 - Rules:
   - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist. Reason: the answer must not confirm that an id exists.
   - A parallel cancel and pickup give one result, not both.
@@ -518,7 +523,7 @@ The table gives the step for each feature. User registration and user login come
 | F23 | System keeps the last position of each driver and marks it stale after 30 seconds without an update. | 09 |
 | F24 | Rider can view the position of the driver of their current trip. | 18 |
 | F25 | Driver can view their own position. | 09 |
-| F26 | User can view a driver's public profile: vehicle plate and status. | 09 |
+| F26 | Rider can view the vehicle plate of the driver of their current trip. | 18 |
 
 ### Trips
 
@@ -595,8 +600,8 @@ The feature list does not decide these points. Each point is decided in the name
 | 9 | The names of the payment statuses of a trip. | 19 |
 | 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
 | 11 | A rider who removes their last payment method during a trip. | 14, 20 |
-| 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). | 09 |
-| 13 | A driver whose licence expires after approval. Nothing checks the licence again. | 09 |
+| 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |
+| 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 
 ## 6. Out of scope
 

@@ -45,7 +45,7 @@ Put every guarded route inside the `driver-app` middleware group. It holds `auth
 
 ```php
 Route::middleware('driver-app')->group(function () {
-    Route::put('status', [DriverStatusesController::class, 'update'])->name('status.update');
+    Route::post('online', [DriverOnlineStatusesController::class, 'store'])->name('online.store');
 });
 ```
 
