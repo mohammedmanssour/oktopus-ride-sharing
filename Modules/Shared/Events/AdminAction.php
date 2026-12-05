@@ -10,7 +10,9 @@ use Modules\Users\Models\User;
 /**
  * An event published inside an admin action's transaction, by Modules\Audit\Support\AuditAdminAction.
  * The Audit module turns each one into an audit entry in the same transaction. A listener that sends
- * email, calls an outside service or queues a job implements ShouldHandleEventsAfterCommit.
+ * email, calls an outside service or queues a job waits for the commit: a sync listener implements
+ * ShouldHandleEventsAfterCommit, a queued listener implements ShouldQueueAfterCommit (Laravel ignores
+ * ShouldHandleEventsAfterCommit on a ShouldQueue listener).
  *
  * It lives in Shared so the acting modules do not depend on Audit. Each module defines its record's
  * audit values as an allow-list; they never hold a secret, a password hash or a token.

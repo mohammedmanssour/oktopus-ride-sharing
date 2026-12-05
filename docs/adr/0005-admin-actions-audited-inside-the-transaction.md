@@ -11,4 +11,4 @@ The admin change matters more than its audit entry, but an entry must never desc
 
 ## Consequences
 
-Every listener on an `AdminAction` event runs inside the transaction unless it says otherwise. A listener that sends email, calls an outside service or queues a job must implement `ShouldHandleEventsAfterCommit`, or it acts on a change that can still roll back.
+Every listener on an `AdminAction` event runs inside the transaction unless it says otherwise. A listener that sends email, calls an outside service or queues a job must wait for the commit, or it acts on a change that can still roll back. A sync listener implements `ShouldHandleEventsAfterCommit`. A queued listener implements `ShouldQueueAfterCommit` instead: Laravel queues a `ShouldQueue` listener at once and ignores `ShouldHandleEventsAfterCommit` on it.
