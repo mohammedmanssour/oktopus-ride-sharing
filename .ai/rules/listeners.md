@@ -16,3 +16,6 @@ public function handle(AdminAction $event): void
 ```
 
 The Action uses only `AsObject` and `AsFake`; the listener is its own class in `Modules/{Module}/Listeners/`. `tests/Unit/Architecture/ActionsUseOnlyObjectAndFakeTest.php` enforces the trait half.
+
+## A listener on an admin action event runs after the commit when it reaches outside
+`AdminAction` events are dispatched inside the admin change's transaction (docs/adr/0005-admin-actions-audited-inside-the-transaction.md), so a sync listener runs before the commit and its work can still roll back. A listener that only writes to the database may run there, as `RecordAdminAction` does. A listener that sends email, calls an outside service or queues a job implements `Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit`, so it never acts on a change that rolls back.

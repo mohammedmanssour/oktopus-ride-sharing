@@ -105,13 +105,17 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Audit. Feature: F12.
 - Depends on: 04.
 - Build:
-  - The Audit contract gets a recorder interface.
-  - Each admin use case calls the recorder inside its own transaction.
-  - The listener from step 04 is removed.
+  - A wrapper in Audit runs each admin action in one transaction: it locks the record, reads the values before, runs the action, reads the values after, and publishes the admin action event (ADR 0005).
+  - Admin action events are published inside the transaction. The Audit listener writes the entry there, in a savepoint.
+  - The three admin actions so far use the wrapper: grant admin, create a city, change a city.
 - Rules:
-  - When the audit write fails, the admin change rolls back.
-  - Every later step that adds an admin action records it this way: steps 07, 24.
-- Done when: a failed audit write leaves no change and no entry.
+  - When the entry insert fails, the error is reported and the admin change stays.
+  - When the before or after values cannot be read, the admin change rolls back.
+  - When the admin change rolls back, its entry rolls back too.
+  - Two admins who change one record at the same time leave one entry for each real change.
+  - A listener on an admin action event that sends email, calls an outside service or queues a job runs after the commit.
+  - Every later step that adds an admin action uses the wrapper: steps 07, 24.
+- Done when: a failed entry insert leaves the change and no entry; a failed change leaves no entry; two parallel grants of the admin role to one user leave one entry.
 
 ---
 
