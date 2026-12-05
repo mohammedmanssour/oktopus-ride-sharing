@@ -3,13 +3,15 @@
 namespace Modules\Drivers\Transformers;
 
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use League\Fractal\Resource\Primitive;
 use League\Fractal\TransformerAbstract;
 use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Models\DriverApplication;
 
 /**
- * The admin's view of an application, with its applicant. It never holds the licence image or its path.
+ * The admin's view of an application, with its applicant. It never holds the licence image bytes or its raw path;
+ * the `licence_image_url` include gives a signed link to the image instead.
  */
 class AdminDriverApplicationTransformer extends TransformerAbstract
 {
@@ -17,6 +19,11 @@ class AdminDriverApplicationTransformer extends TransformerAbstract
      * @var list<string>
      */
     protected array $defaultIncludes = ['applicant'];
+
+    /**
+     * @var list<string>
+     */
+    protected array $availableIncludes = ['licence_image_url'];
 
     /**
      * @return array{id: int, vehicle_plate: string, licence_number: string, licence_expires_at: string, status: string, rejection_reason?: ?string, created_at: ?Carbon, updated_at: ?Carbon}
@@ -45,5 +52,16 @@ class AdminDriverApplicationTransformer extends TransformerAbstract
             'name' => $model->user->name,
             'email' => $model->user->email,
         ]);
+    }
+
+    /**
+     * A signed link to the licence image, valid for 5 minutes, so a leaked link soon stops working.
+     */
+    public function includeLicenceImageUrl(DriverApplication $model): Primitive
+    {
+        return $this->primitive(
+            Storage::disk(DriverApplication::LicenceImageDisk)
+                ->temporaryUrl($model->licence_image->path(), now()->addMinutes(5)),
+        );
     }
 }
