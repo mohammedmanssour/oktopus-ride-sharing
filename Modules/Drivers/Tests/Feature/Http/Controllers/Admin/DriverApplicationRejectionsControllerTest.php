@@ -23,7 +23,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
-class RejectDriverApplicationControllerTest extends TestCase
+class DriverApplicationRejectionsControllerTest extends TestCase
 {
     use CreatesUsersWithRoles;
     use RefreshDatabase;
@@ -45,7 +45,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertOk();
 
         Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
@@ -64,7 +64,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => '  '.self::Reason.'  '])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => '  '.self::Reason.'  '])
             ->assertOk()
             ->assertJsonPath('data.id', $application->id)
             ->assertJsonPath('data.status', 'rejected')
@@ -85,7 +85,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
 
         $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertOk();
 
         $entry = AuditEntry::query()->sole();
@@ -104,7 +104,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => $reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => $reason])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['rejection_reason']);
 
@@ -133,7 +133,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->{$state}()->create();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertConflict()
             ->assertJsonPath('message', (new ApplicationNotPendingException)->getMessage());
 
@@ -148,11 +148,11 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
         $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
         $this->withToken($token)
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertOk();
 
         $this->withToken($token)
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => 'Another reason.'])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => 'Another reason.'])
             ->assertConflict();
 
         $this->assertSame(self::Reason, $application->refresh()->rejection_reason);
@@ -167,7 +167,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->for($admin)->create();
 
         $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertForbidden()
             ->assertJsonPath('message', (new OwnApplicationException)->getMessage());
 
@@ -185,7 +185,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $this->beforeApplicationDestroyed(fn () => DriverApplication::flushEventListeners());
 
         $this->withToken($token)
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertServerError();
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
@@ -198,7 +198,7 @@ class RejectDriverApplicationControllerTest extends TestCase
     {
         $application = DriverApplication::factory()->create();
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertOk();
 
         Sanctum::actingAs($application->user);
@@ -218,7 +218,7 @@ class RejectDriverApplicationControllerTest extends TestCase
     public function an_unknown_application_is_not_found(): void
     {
         $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', 999999), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', 999999), ['rejection_reason' => self::Reason])
             ->assertNotFound();
     }
 
@@ -228,7 +228,7 @@ class RejectDriverApplicationControllerTest extends TestCase
         $application = DriverApplication::factory()->create();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::AdminPanel))
-            ->postJson(route('admin.driver-applications.reject', $application), ['rejection_reason' => self::Reason])
+            ->postJson(route('admin.driver-applications.rejections.store', $application), ['rejection_reason' => self::Reason])
             ->assertForbidden();
 
         $this->assertSame(DriverApplicationStatus::Pending, $application->refresh()->status);
@@ -237,7 +237,7 @@ class RejectDriverApplicationControllerTest extends TestCase
     #[Test]
     public function a_request_without_a_credential_is_unauthenticated(): void
     {
-        $this->postJson(route('admin.driver-applications.reject', DriverApplication::factory()->create()), ['rejection_reason' => self::Reason])
+        $this->postJson(route('admin.driver-applications.rejections.store', DriverApplication::factory()->create()), ['rejection_reason' => self::Reason])
             ->assertUnauthorized();
     }
 }

@@ -14,9 +14,9 @@ use Modules\Drivers\Transformers\AdminDriverApplicationTransformer;
 /**
  * An admin approves a pending driver application. The status change, the driver role and the audit entry commit together.
  */
-class ApproveDriverApplicationController extends Controller
+class DriverApplicationApprovalsController extends Controller
 {
-    public function __invoke(Request $request, DriverApplication $driverApplication): JsonResponse
+    public function store(Request $request, DriverApplication $driverApplication): JsonResponse
     {
         $application = AuditAdminAction::make()
             ->lock($driverApplication)

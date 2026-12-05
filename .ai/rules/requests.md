@@ -24,6 +24,8 @@ class StoreProductRequest extends FormRequest
 
 `fromRequest()` reads `validated()`, so only validated keys reach the DTO. It falls back to `all()` only when the request has no validation; pass `true` as the second argument to force `all()` — do not do this without a reason.
 
+Exception — one plain value: a request that validates a single scalar (a reason, a code) needs no Data object and no `toDTO()`. The controller reads the value with `$request->validated('key')` and passes it to the Action as a scalar. See `RejectDriverApplicationRequest`.
+
 Type the return value with the concrete Data class, never `mixed` or an array. `toDTO()` maps only — no queries, no defaults that belong in `prepareForValidation()`, no side effects.
 
 Test the request — validation, authorization, and the `toDTO()` mapping — with `mohammedmanssour/form-request-tester`. See [[test-formrequests-with-form-request-tester]].

@@ -4,7 +4,6 @@ namespace Modules\Drivers\Actions;
 
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Exceptions\LicenceExpiredException;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Users\Actions\GrantRole;
@@ -28,8 +27,7 @@ class ApproveDriverApplication
         $application->ensureDecidableBy($admin);
         $this->ensureLicenceIsValid($application);
 
-        $application->status = DriverApplicationStatus::Approved;
-        $application->save();
+        $application->approve();
 
         GrantRole::make()->handle($application->user, Role::Driver);
 

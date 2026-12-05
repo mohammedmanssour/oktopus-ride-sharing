@@ -14,11 +14,11 @@ use Modules\Drivers\Transformers\AdminDriverApplicationTransformer;
 /**
  * An admin rejects a pending driver application with a reason. The status change and the audit entry commit together.
  */
-class RejectDriverApplicationController extends Controller
+class DriverApplicationRejectionsController extends Controller
 {
-    public function __invoke(RejectDriverApplicationRequest $request, DriverApplication $driverApplication): JsonResponse
+    public function store(RejectDriverApplicationRequest $request, DriverApplication $driverApplication): JsonResponse
     {
-        $reason = $request->toDTO()->rejection_reason;
+        $reason = $request->validated('rejection_reason');
 
         $application = AuditAdminAction::make()
             ->lock($driverApplication)

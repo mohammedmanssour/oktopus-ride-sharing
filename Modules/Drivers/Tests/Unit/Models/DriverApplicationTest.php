@@ -4,6 +4,7 @@ namespace Modules\Drivers\Tests\Unit\Models;
 
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\OwnApplicationException;
 use Modules\Drivers\Models\DriverApplication;
@@ -64,5 +65,27 @@ class DriverApplicationTest extends TestCase
         $this->expectException(OwnApplicationException::class);
 
         $application->ensureDecidableBy($application->user);
+    }
+
+    #[Test]
+    public function approving_saves_the_approved_status(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $application->approve();
+
+        $this->assertSame(DriverApplicationStatus::Approved, $application->fresh()->status);
+    }
+
+    #[Test]
+    public function rejecting_saves_the_rejected_status_and_the_reason(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $application->reject('The image is blurred.');
+
+        $application->refresh();
+        $this->assertSame(DriverApplicationStatus::Rejected, $application->status);
+        $this->assertSame('The image is blurred.', $application->rejection_reason);
     }
 }

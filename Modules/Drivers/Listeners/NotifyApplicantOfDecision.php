@@ -4,9 +4,9 @@ namespace Modules\Drivers\Listeners;
 
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
-use Modules\Drivers\Actions\SendApplicationDecision;
 use Modules\Drivers\Events\DriverApplicationApproved;
 use Modules\Drivers\Events\DriverApplicationRejected;
+use Modules\Drivers\Notifications\DriverApplicationDecidedNotification;
 
 /**
  * Emails the applicant when an admin approves or rejects their application.
@@ -26,6 +26,8 @@ class NotifyApplicantOfDecision implements ShouldHandleEventsAfterCommit, Should
 
     public function handle(DriverApplicationApproved|DriverApplicationRejected $event): void
     {
-        SendApplicationDecision::make()->handle($event->application());
+        $application = $event->application();
+
+        $application->user->notify(new DriverApplicationDecidedNotification($application));
     }
 }

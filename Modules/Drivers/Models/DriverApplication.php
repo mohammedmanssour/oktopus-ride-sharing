@@ -105,6 +105,25 @@ class DriverApplication extends Model implements Auditable
     }
 
     /**
+     * Save the approved status. The approved application is the driver profile.
+     */
+    public function approve(): void
+    {
+        $this->status = DriverApplicationStatus::Approved;
+        $this->save();
+    }
+
+    /**
+     * Save the rejected status with the reason the applicant sees.
+     */
+    public function reject(string $reason): void
+    {
+        $this->status = DriverApplicationStatus::Rejected;
+        $this->rejection_reason = $reason;
+        $this->save();
+    }
+
+    /**
      * The application's values in an audit entry: its decision, never the licence image path.
      *
      * @return array{status: string, rejection_reason: ?string}

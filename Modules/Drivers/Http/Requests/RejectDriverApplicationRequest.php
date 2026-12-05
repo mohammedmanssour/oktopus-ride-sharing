@@ -3,7 +3,6 @@
 namespace Modules\Drivers\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Modules\Drivers\Data\DriverApplicationRejectionData;
 
 class RejectDriverApplicationRequest extends FormRequest
 {
@@ -17,11 +16,6 @@ class RejectDriverApplicationRequest extends FormRequest
         return [
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ];
-    }
-
-    public function toDTO(): DriverApplicationRejectionData
-    {
-        return DriverApplicationRejectionData::fromRequest($this);
     }
 
     /**

@@ -6,6 +6,7 @@ use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Modules\Drivers\Events\DriverApplicationApproved;
@@ -65,6 +66,40 @@ class NotifyApplicantOfDecisionTest extends TestCase
         }
 
         Notification::assertNothingSent();
+    }
+
+    #[Test]
+    public function it_emails_the_applicant_that_the_application_is_approved(): void
+    {
+        $application = DriverApplication::factory()->approved()->create();
+
+        (new NotifyApplicantOfDecision)->handle($this->approvedEvent($application));
+
+        $mail = $this->sentMail($application);
+        $this->assertSame('Your driver application is approved', $mail->subject);
+        $this->assertContains('Your application to become a driver is approved. You are now a driver.', $mail->introLines);
+    }
+
+    #[Test]
+    public function it_emails_the_applicant_that_the_application_is_rejected_with_the_reason(): void
+    {
+        $application = DriverApplication::factory()->rejected()->create(['rejection_reason' => 'The licence image is blurred.']);
+
+        (new NotifyApplicantOfDecision)->handle($this->rejectedEvent($application));
+
+        $mail = $this->sentMail($application);
+        $this->assertSame('Your driver application is rejected', $mail->subject);
+        $this->assertContains('The licence image is blurred.', $mail->introLines);
+    }
+
+    private function sentMail(DriverApplication $application): MailMessage
+    {
+        Notification::assertSentToTimes($application->user, DriverApplicationDecidedNotification::class, 1);
+
+        /** @var DriverApplicationDecidedNotification $notification */
+        $notification = Notification::sent($application->user, DriverApplicationDecidedNotification::class)->sole();
+
+        return $notification->toMail($application->user);
     }
 
     private function approvedEvent(DriverApplication $application): AdminAction

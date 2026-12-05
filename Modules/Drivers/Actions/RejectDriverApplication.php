@@ -4,7 +4,6 @@ namespace Modules\Drivers\Actions;
 
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Users\Models\User;
 
@@ -23,9 +22,7 @@ class RejectDriverApplication
     {
         $application->ensureDecidableBy($admin);
 
-        $application->status = DriverApplicationStatus::Rejected;
-        $application->rejection_reason = $reason;
-        $application->save();
+        $application->reject($reason);
 
         return $application;
     }

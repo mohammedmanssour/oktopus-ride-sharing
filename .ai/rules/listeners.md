@@ -15,6 +15,8 @@ public function handle(AdminAction $event): void
 }
 ```
 
+Exception — one notification: a listener whose whole job is to send one notification sends it directly, with no Action: `$application->user->notify(new DriverApplicationDecidedNotification($application));`. See `NotifyApplicantOfDecision`.
+
 The Action uses only `AsObject` and `AsFake`; the listener is its own class in `Modules/{Module}/Listeners/`. `tests/Unit/Architecture/ActionsUseOnlyObjectAndFakeTest.php` enforces the trait half.
 
 ## A listener on an admin action event runs after the commit when it reaches outside

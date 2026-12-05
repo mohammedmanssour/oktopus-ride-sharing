@@ -2,7 +2,6 @@
 
 namespace Modules\Drivers\Tests\Unit\Http\Requests;
 
-use Modules\Drivers\Data\DriverApplicationRejectionData;
 use Modules\Drivers\Http\Requests\RejectDriverApplicationRequest;
 use MohammedManssour\FormRequestTester\TestsFormRequests;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -56,15 +55,14 @@ class RejectDriverApplicationRequestTest extends TestCase
     }
 
     #[Test]
-    public function it_maps_to_rejection_data_with_the_reason_trimmed(): void
+    public function the_validated_reason_is_trimmed(): void
     {
-        $data = $this->formRequest(RejectDriverApplicationRequest::class)
+        $reason = $this->formRequest(RejectDriverApplicationRequest::class)
             ->post(['rejection_reason' => '  The licence image is blurred.  '])
             ->assertValidationPassed()
             ->formRequest()
-            ->toDTO();
+            ->validated('rejection_reason');
 
-        $this->assertInstanceOf(DriverApplicationRejectionData::class, $data);
-        $this->assertSame('The licence image is blurred.', $data->rejection_reason);
+        $this->assertSame('The licence image is blurred.', $reason);
     }
 }
