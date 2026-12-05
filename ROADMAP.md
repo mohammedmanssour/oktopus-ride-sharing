@@ -170,9 +170,12 @@ The template supplies user registration and user login. This phase adds what the
 - Depends on: 07.
 - Build:
   - A login for the driver app, separate from the user login.
+  - The `driver-app` route guard: a driver-app credential and the driver role (ADR 0001).
 - Rules:
-  - Only a user with the driver role can log in to the driver app.
-- Done when: an approved driver logs in to the driver app; a rider is refused there.
+  - Only a user with the driver role can log in to the driver app. The login checks the role, not the application.
+  - A user without the driver role gets the same answer as a wrong password. The attempt counts toward the shared login lockout, and the user is never logged in.
+  - The login does not check the licence expiry (open point 13, step 09).
+- Done when: an approved driver logs in to the driver app; a rider is refused there; a user-app credential is refused on a driver-app route.
 
 #### Step 09: Driver status and positions
 
