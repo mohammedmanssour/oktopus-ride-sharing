@@ -35,6 +35,7 @@ class UsersServiceProvider extends ServiceProvider
         $this->registerCommands();
         $this->registerMiddlewareAliases();
         $this->registerAdminPanelMiddlewareGroup();
+        $this->registerDriverAppMiddlewareGroup();
         Request::mixin(new RequestMixin);
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
@@ -76,6 +77,18 @@ class UsersServiceProvider extends ServiceProvider
             'auth:sanctum',
             'channel:'.Channel::AdminPanel->value,
             'role:'.Role::Admin->value.',sanctum',
+        ]);
+    }
+
+    /**
+     * Every driver-app route needs all three: a credential, issued for the driver app, held by a driver.
+     */
+    protected function registerDriverAppMiddlewareGroup(): void
+    {
+        $this->app->make(Router::class)->middlewareGroup(Channel::DriverApp->value, [
+            'auth:sanctum',
+            'channel:'.Channel::DriverApp->value,
+            'role:'.Role::Driver->value.',sanctum',
         ]);
     }
 }

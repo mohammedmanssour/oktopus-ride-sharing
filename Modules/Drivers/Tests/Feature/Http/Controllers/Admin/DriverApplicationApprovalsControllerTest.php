@@ -17,6 +17,7 @@ use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
+use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -26,6 +27,7 @@ class DriverApplicationApprovalsControllerTest extends TestCase
 {
     use CreatesUsersWithRoles;
     use RefreshDatabase;
+    use StartsNextRequest;
 
     protected function setUp(): void
     {
@@ -69,6 +71,23 @@ class DriverApplicationApprovalsControllerTest extends TestCase
 
         $this->assertSame(DriverApplicationStatus::Approved, $application->refresh()->status);
         $this->assertTrue($application->user->hasRole(Role::Driver));
+    }
+
+    #[Test]
+    public function the_approved_applicant_logs_in_to_the_driver_app(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->postJson(route('admin.driver-applications.approvals.store', $application))
+            ->assertOk();
+
+        $this->startNextRequest();
+
+        $this->postJson(route('driver.login.attempt'), [
+            'email' => $application->user->email,
+            'password' => 'password',
+        ])->assertOk()->assertJsonPath('data.id', $application->user_id);
     }
 
     #[Test]

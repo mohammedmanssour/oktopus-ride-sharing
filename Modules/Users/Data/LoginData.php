@@ -2,6 +2,7 @@
 
 namespace Modules\Users\Data;
 
+use Modules\Users\Enums\Role;
 use MohammedManssour\DTO\Concerns\AsDTO;
 
 class LoginData
@@ -17,4 +18,9 @@ class LoginData
     public string $ip;
 
     public bool $fromFrontend = false;
+
+    /**
+     * The role the login channel admits. The controller sets it; it never comes from the request body.
+     */
+    public Role $role;
 }

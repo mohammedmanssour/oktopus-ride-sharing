@@ -4,8 +4,9 @@ namespace Modules\Users\Tests\Feature\Http\Controllers;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use Modules\Users\Actions\AttemptLogin;
+use Modules\Users\Actions\AttemptLoginWithRole;
 use Modules\Users\Actions\GrantRole;
+use Modules\Users\Data\LoginData;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
@@ -24,7 +25,10 @@ class LoginControllerTest extends TestCase
     {
         Event::fake();
 
-        AttemptLogin::mock()->shouldReceive('handle')->andReturn(null);
+        AttemptLoginWithRole::mock()
+            ->shouldReceive('handle')
+            ->withArgs(fn (LoginData $data, Channel $channel): bool => $data->role === Role::Rider && $channel === Channel::UserApp)
+            ->andReturn(null);
 
         $this->post(route('login.attempt'), [
             'email' => $this->user()->email,

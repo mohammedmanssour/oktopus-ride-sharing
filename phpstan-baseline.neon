@@ -943,42 +943,6 @@ parameters:
 			path: Modules/Users/Tests/Feature/Http/Controllers/UsersControllerTest.php
 
 		-
-			message: '#^Access to an undefined property Laravel\\Sanctum\\PersonalAccessToken\:\:\$abilities\.$#'
-			identifier: property.notFound
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptAdminLoginTest.php
-
-		-
-			message: '#^Access to an undefined property Laravel\\Sanctum\\PersonalAccessToken\:\:\$abilities\.$#'
-			identifier: property.notFound
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptLoginTest.php
-
-		-
-			message: '#^Method Modules\\Users\\Tests\\Unit\\Actions\\AttemptLoginTest\:\:sourceDataProvider\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptLoginTest.php
-
-		-
-			message: '#^Method Modules\\Users\\Tests\\Unit\\Actions\\AttemptLoginTest\:\:user_can_login\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptLoginTest.php
-
-		-
-			message: '#^Method Modules\\Users\\Tests\\Unit\\Actions\\AttemptLoginTest\:\:user_can_not_login_because_of_invalid_credentials\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptLoginTest.php
-
-		-
-			message: '#^Method Modules\\Users\\Tests\\Unit\\Actions\\AttemptLoginTest\:\:user_can_not_login_because_of_too_many_requests\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: Modules/Users/Tests/Unit/Actions/AttemptLoginTest.php
-
-		-
 			message: '#^Call to private method resetPasswordUrl\(\) of class Modules\\Users\\Actions\\ForgotPassword\.$#'
 			identifier: method.private
 			count: 1

@@ -35,7 +35,7 @@ class GrantRoleTest extends TestCase
         GrantRole::make()->handle($firstRequest, Role::Admin);
         GrantRole::make()->handle($secondRequest, Role::Driver);
 
-        $this->assertEqualsCanonicalizing(['admin', 'driver'], $user->getRoleNames()->all());
+        $this->assertEqualsCanonicalizing(['rider', 'admin', 'driver'], $user->getRoleNames()->all());
     }
 
     #[Test]

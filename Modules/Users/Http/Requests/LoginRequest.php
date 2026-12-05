@@ -5,6 +5,7 @@ namespace Modules\Users\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 use Modules\Users\Data\LoginData;
+use Modules\Users\Enums\Role;
 
 class LoginRequest extends FormRequest
 {
@@ -20,11 +21,15 @@ class LoginRequest extends FormRequest
         ];
     }
 
-    public function toDTO(): LoginData
+    /**
+     * @param  Role  $role  the role the login channel admits, set by the controller
+     */
+    public function toDTO(Role $role): LoginData
     {
         $data = LoginData::fromRequest($this);
         $data->fromFrontend = $this->fromFrontend();
         $data->ip = $this->ip();
+        $data->role = $role;
 
         return $data;
     }

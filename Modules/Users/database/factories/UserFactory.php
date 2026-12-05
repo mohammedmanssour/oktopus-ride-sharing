@@ -5,6 +5,8 @@ namespace Modules\Users\database\factories;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Modules\Users\Actions\GrantRole;
+use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 
 /**
@@ -38,6 +40,14 @@ class UserFactory extends Factory
             'metadata' => null,
             'google_id' => null,
         ];
+    }
+
+    /**
+     * Every user is a rider, as registration makes them.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(fn (User $user) => GrantRole::make()->handle($user, Role::Rider));
     }
 
     /**

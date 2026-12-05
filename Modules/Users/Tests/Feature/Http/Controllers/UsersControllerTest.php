@@ -91,7 +91,7 @@ class UsersControllerTest extends TestCase
 
         $this->getJson(route('me'))
             ->assertOk()
-            ->assertJsonPath('data.roles', ['admin']);
+            ->assertJsonPath('data.roles', ['rider', 'admin']);
     }
 
     #[Test]
@@ -101,6 +101,6 @@ class UsersControllerTest extends TestCase
 
         $this->putJson(route('me.update'), ['name' => fake()->name()])
             ->assertOk()
-            ->assertJsonPath('data.roles', ['admin']);
+            ->assertJsonPath('data.roles', ['rider', 'admin']);
     }
 }

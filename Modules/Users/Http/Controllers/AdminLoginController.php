@@ -5,8 +5,9 @@ namespace Modules\Users\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
-use Modules\Users\Actions\AttemptAdminLogin;
+use Modules\Users\Actions\AttemptLoginWithRole;
 use Modules\Users\Enums\Channel;
+use Modules\Users\Enums\Role;
 use Modules\Users\Events\UserLoggedIn;
 use Modules\Users\Http\Requests\LoginRequest;
 use Modules\Users\Models\User;
@@ -18,7 +19,7 @@ class AdminLoginController extends Controller
 {
     public function __invoke(LoginRequest $request): JsonResponse
     {
-        $token = AttemptAdminLogin::make()->handle($request->toDTO());
+        $token = AttemptLoginWithRole::make()->handle($request->toDTO(Role::Admin), Channel::AdminPanel);
 
         event(new UserLoggedIn(Auth::user(), Channel::AdminPanel));
 
