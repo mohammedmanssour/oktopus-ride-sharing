@@ -11,6 +11,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
+use Modules\Audit\Contracts\Auditable;
+use Modules\Shared\Concerns\HasMorphNameHelper;
 use Modules\Shared\Concerns\Timezone\HasTimezone;
 use Modules\Shared\Support\Metadata;
 use Modules\Users\database\factories\UserFactory;
@@ -34,7 +36,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property Collection<int, Role> $roles
  */
 #[ObservedBy([UploadedFilesObserver::class])]
-class User extends Authenticatable
+class User extends Authenticatable implements Auditable
 {
     /**
      * @use HasApiTokens<HasAbilities>
@@ -42,6 +44,7 @@ class User extends Authenticatable
      */
     use HasApiTokens,
         HasFactory,
+        HasMorphNameHelper,
         HasRoles,
         HasTimezone,
         Notifiable;
@@ -96,6 +99,19 @@ class User extends Authenticatable
             'password' => 'hashed',
             'metadata' => Metadata::class,
             'profile_picture' => FileCast::class.':profiles,public',
+        ];
+    }
+
+    /**
+     * The user's values in an audit entry: only the roles.
+     * Reads the roles from the database, so the values are fresh before and after a change, without touching the loaded relations.
+     *
+     * @return array{roles: list<string>}
+     */
+    public function toAuditableArray(): array
+    {
+        return [
+            'roles' => array_values($this->roles()->pluck('name')->sort()->all()),
         ];
     }
 

@@ -1,5 +1,6 @@
 {
     "Shared": true,
     "Users": true,
-    "Cities": true
+    "Cities": true,
+    "Audit": true
 }

@@ -73,12 +73,6 @@ parameters:
 			path: Modules/Shared/Casts/Timezoned.php
 
 		-
-			message: '#^Trait Modules\\Shared\\Concerns\\HasMorphNameHelper is used zero times and is not analysed\.$#'
-			identifier: trait.unused
-			count: 1
-			path: Modules/Shared/Concerns/HasMorphNameHelper.php
-
-		-
 			message: '#^Trait Modules\\Shared\\Concerns\\ShouldIncludeAllData is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1

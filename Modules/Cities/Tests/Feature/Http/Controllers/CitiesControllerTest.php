@@ -2,9 +2,13 @@
 
 namespace Modules\Cities\Tests\Feature\Http\Controllers;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
+use Modules\Audit\Models\AuditEntry;
 use Modules\Cities\Actions\CreateCity;
 use Modules\Cities\Actions\UpdateCity;
 use Modules\Cities\Data\CityData;
@@ -49,6 +53,42 @@ class CitiesControllerTest extends TestCase
             ->assertJsonPath('data.current_tariff.data.per_minute_fare.raw', '50')
             ->assertJsonPath('data.current_tariff.data.minimum_fare.raw', '1500')
             ->assertJsonPath('data.current_tariff.data.platform_fee', 12.5);
+    }
+
+    #[Test]
+    public function creating_a_city_leaves_one_audit_entry_with_no_before_and_the_full_city_after(): void
+    {
+        $this->freezeSecond();
+        $admin = $this->userWithRole(Role::Admin);
+
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->postJson(route('admin.cities.store'), $this->dubai())
+            ->assertCreated();
+
+        $city = City::query()->sole();
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($admin->id, $entry->admin_id);
+        $this->assertSame('city.created', $entry->action);
+        $this->assertSame($city->getMorphClass(), $entry->record_type);
+        $this->assertSame($city->id, $entry->record_id);
+        $this->assertNull($entry->original);
+        $this->assertSame($this->dubaiAuditValues($city->current_tariff_id), $entry->changes);
+        $this->assertTrue($entry->created_at->equalTo(now()));
+    }
+
+    #[Test]
+    public function a_failed_audit_write_keeps_the_new_city_answers_created_and_reports_the_error(): void
+    {
+        Exceptions::fake();
+        $token = $this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel);
+        Schema::drop('audit_entries');
+
+        $this->withToken($token)
+            ->postJson(route('admin.cities.store'), $this->dubai())
+            ->assertCreated();
+
+        $this->assertSame(1, City::query()->count());
+        Exceptions::assertReported(QueryException::class);
     }
 
     #[Test]
@@ -144,6 +184,75 @@ class CitiesControllerTest extends TestCase
 
         $this->assertSame(1, Tariff::query()->count());
         $this->assertEquals($updatedAt, $city->refresh()->updated_at);
+    }
+
+    #[Test]
+    public function changing_only_the_name_leaves_one_audit_entry_with_the_full_city_before_and_after(): void
+    {
+        $city = $this->dubaiCity();
+        $admin = $this->userWithRole(Role::Admin);
+
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City'])
+            ->assertOk();
+
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($admin->id, $entry->admin_id);
+        $this->assertSame('city.updated', $entry->action);
+        $this->assertSame($city->getMorphClass(), $entry->record_type);
+        $this->assertSame($city->id, $entry->record_id);
+        $this->assertSame($this->dubaiAuditValues($city->current_tariff_id), $entry->original);
+        $this->assertSame($this->dubaiAuditValues($city->current_tariff_id, name: 'Dubai City'), $entry->changes);
+    }
+
+    #[Test]
+    public function changing_the_name_and_the_tariff_leaves_one_audit_entry_with_the_old_and_new_tariff(): void
+    {
+        $city = $this->dubaiCity();
+        $oldTariffId = $city->current_tariff_id;
+        $admin = $this->userWithRole(Role::Admin);
+
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), [...$this->dubai(), 'name' => 'Dubai City', 'per_km_fare' => 250])
+            ->assertOk();
+
+        $newTariffId = $city->refresh()->current_tariff_id;
+        $this->assertNotSame($oldTariffId, $newTariffId);
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($admin->id, $entry->admin_id);
+        $this->assertSame('city.updated', $entry->action);
+        $this->assertSame($city->getMorphClass(), $entry->record_type);
+        $this->assertSame($city->id, $entry->record_id);
+        $this->assertSame($this->dubaiAuditValues($oldTariffId), $entry->original);
+        $this->assertSame($this->dubaiAuditValues($newTariffId, name: 'Dubai City', perKmFare: 250), $entry->changes);
+    }
+
+    #[Test]
+    public function saving_a_city_with_the_same_name_and_tariff_leaves_no_audit_entry(): void
+    {
+        $city = $this->dubaiCity();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->putJson(route('admin.cities.update', $city), $this->dubai())
+            ->assertOk();
+
+        $this->assertSame(0, AuditEntry::query()->count());
+    }
+
+    #[Test]
+    public function an_audit_entry_stays_after_its_city_is_deleted_and_keeps_the_record_id(): void
+    {
+        $admin = $this->userWithRole(Role::Admin);
+        $this->withToken($this->tokenFor($admin, Channel::AdminPanel))
+            ->postJson(route('admin.cities.store'), $this->dubai())
+            ->assertCreated();
+        $city = City::query()->sole();
+
+        $this->deleteCityWithItsTariffs($city);
+
+        $entry = AuditEntry::query()->sole();
+        $this->assertSame($city->id, $entry->record_id);
+        $this->assertSame($admin->id, $entry->admin_id);
     }
 
     #[Test]
@@ -363,6 +472,16 @@ class CitiesControllerTest extends TestCase
         ]));
     }
 
+    /**
+     * The app has no way to delete a city, and its tariffs block a plain delete, so the test removes them first.
+     */
+    private function deleteCityWithItsTariffs(City $city): void
+    {
+        $city->currentTariff()->dissociate()->save();
+        $city->tariffs()->delete();
+        $city->delete();
+    }
+
     private function countQueries(callable $callback): int
     {
         $this->startNextRequest();
@@ -377,6 +496,27 @@ class CitiesControllerTest extends TestCase
     private function dubaiCity(): City
     {
         return CreateCity::make()->handle(CityData::fromArray(['name' => 'Dubai', 'tariff' => Arr::except($this->dubai(), 'name')]))->refresh();
+    }
+
+    /**
+     * Dubai's audit values, with the fares in minor units and the platform fee in basis points.
+     *
+     * @return array<string, mixed>
+     */
+    private function dubaiAuditValues(int $tariffId, string $name = 'Dubai', int $perKmFare = 200): array
+    {
+        return [
+            'name' => $name,
+            'tariff' => [
+                'id' => $tariffId,
+                'currency' => 'AED',
+                'base_fare' => 500,
+                'per_km_fare' => $perKmFare,
+                'per_minute_fare' => 50,
+                'minimum_fare' => 1500,
+                'platform_fee' => 1250,
+            ],
+        ];
     }
 
     /**

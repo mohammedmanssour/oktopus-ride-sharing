@@ -3,6 +3,7 @@
 namespace Modules\Users\Tests\Feature\Console;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\Audit\Models\AuditEntry;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -12,7 +13,7 @@ class GrantAdminCommandTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function it_makes_the_user_with_the_given_email_an_admin(): void
+    public function it_makes_the_user_with_the_given_email_an_admin_and_leaves_no_audit_entry(): void
     {
         $user = User::factory()->create(['email' => 'first@example.com']);
 
@@ -21,6 +22,7 @@ class GrantAdminCommandTest extends TestCase
             ->assertSuccessful();
 
         $this->assertTrue($user->hasRole('admin'));
+        $this->assertSame(0, AuditEntry::query()->count());
     }
 
     #[Test]

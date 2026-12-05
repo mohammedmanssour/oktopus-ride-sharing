@@ -1,0 +1,28 @@
+<?php
+
+namespace Modules\Users\Events;
+
+use Modules\Shared\Events\AdminAction;
+use Modules\Users\Models\User;
+
+/**
+ * An admin granted the admin role to a user through the admin panel. The operator's command does not publish it.
+ */
+class AdminGranted extends AdminAction
+{
+    /**
+     * @param  User  $admin  the admin who granted the role
+     * @param  User  $user  the user who was granted the role
+     * @param  array{roles: list<string>}  $changes  the user's roles after the grant
+     * @param  array{roles: list<string>}  $original  the user's roles before the grant
+     */
+    public function __construct(User $admin, User $user, array $changes, array $original)
+    {
+        parent::__construct($admin, $user, $changes, $original);
+    }
+
+    public function action(): string
+    {
+        return 'user.admin_granted';
+    }
+}
