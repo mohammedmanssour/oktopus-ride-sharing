@@ -2,5 +2,6 @@
     "Shared": true,
     "Users": true,
     "Cities": true,
-    "Audit": true
+    "Audit": true,
+    "Drivers": true
 }

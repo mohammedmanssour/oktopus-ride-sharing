@@ -1,5 +1,7 @@
 <?php
 
+$licencesDiskDriver = env('LICENCES_DISK_DRIVER', 'local');
+
 return [
 
     /*
@@ -44,6 +46,31 @@ return [
             'url' => rtrim((string) env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
             'throw' => false,
+            'report' => false,
+        ],
+
+        /*
+         * Driver licence images, private. The local driver keeps them under storage/app/private/licences
+         * and serves them only through signed links. Production sets LICENCES_DISK_DRIVER=s3, the AWS keys
+         * and LICENCES_AWS_BUCKET; the images then sit under LICENCES_AWS_ROOT inside the bucket.
+         */
+        'licences' => [
+            'driver' => $licencesDiskDriver,
+            'root' => $licencesDiskDriver === 'local'
+                ? storage_path('app/private/licences')
+                : env('LICENCES_AWS_ROOT', 'licences'),
+            'url' => $licencesDiskDriver === 'local'
+                ? rtrim((string) env('APP_URL', 'http://localhost'), '/').'/licences'
+                : env('AWS_URL'),
+            'serve' => true,
+            'visibility' => 'private',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('LICENCES_AWS_BUCKET', env('AWS_BUCKET')),
+            'endpoint' => env('AWS_ENDPOINT'),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => true,
             'report' => false,
         ],
 

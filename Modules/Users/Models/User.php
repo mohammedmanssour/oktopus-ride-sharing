@@ -12,6 +12,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
 use Modules\Audit\Contracts\Auditable;
+use Modules\Drivers\Concerns\HasDriverApplications;
 use Modules\Shared\Concerns\HasMorphNameHelper;
 use Modules\Shared\Concerns\Timezone\HasTimezone;
 use Modules\Shared\Support\Metadata;
@@ -43,6 +44,7 @@ class User extends Authenticatable implements Auditable
      * @use HasFactory<UserFactory>
      */
     use HasApiTokens,
+        HasDriverApplications,
         HasFactory,
         HasMorphNameHelper,
         HasRoles,

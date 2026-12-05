@@ -5,6 +5,9 @@ paths:
 
 # Controllers
 
+## A resource controller has a plural name
+Name a controller for a resource in the plural, even when the route is a singular resource: `CitiesController`, `UsersController`, `DriverApplicationsController` (for `driver-application`). A controller for one action is named for that action: `LoginController`, `GrantAdminController`.
+
 ## Wrap multi-step controller work in an Action
 A controller method must do at most one thing. The moment it needs a second step — e.g. save the model AND upload an image, create a record AND grant it a role, update AND recalculate totals — move the whole sequence into a `lorisleiva/laravel-actions` Action and have the controller call it once.
 
