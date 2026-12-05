@@ -10,6 +10,7 @@ use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -130,6 +131,134 @@ class DriverApplicationsControllerTest extends TestCase
     public function listing_applications_without_a_credential_is_unauthenticated(): void
     {
         $this->getJson(route('admin.driver-applications.index'))
+            ->assertUnauthorized();
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function statuses(): array
+    {
+        return [
+            'pending' => ['pending'],
+            'approved' => ['approved'],
+            'rejected' => ['rejected'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('statuses')]
+    public function an_admin_views_an_application_of_any_status(string $status): void
+    {
+        $application = DriverApplication::factory()->create(['status' => $status]);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertOk()
+            ->assertJsonPath('data.id', $application->id)
+            ->assertJsonPath('data.status', $status);
+    }
+
+    #[Test]
+    public function the_viewed_application_shows_its_fields_and_the_applicants_id_name_and_email(): void
+    {
+        $applicant = User::factory()->create(['name' => 'Sara Ali', 'email' => 'sara@example.com']);
+        $application = DriverApplication::factory()->for($applicant)->create([
+            'vehicle_plate' => 'DXB A 12345',
+            'licence_number' => 'LIC123456',
+            'licence_expires_at' => '2027-06-30',
+        ]);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertOk()
+            ->assertJsonPath('data.vehicle_plate', 'DXB A 12345')
+            ->assertJsonPath('data.licence_number', 'LIC123456')
+            ->assertJsonPath('data.licence_expires_at', '2027-06-30')
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.applicant', [
+                'id' => $applicant->id,
+                'name' => 'Sara Ali',
+                'email' => 'sara@example.com',
+            ])
+            ->assertJsonMissingPath('data.rejection_reason');
+    }
+
+    #[Test]
+    public function a_viewed_rejected_application_shows_its_rejection_reason(): void
+    {
+        $application = DriverApplication::factory()->rejected()->create([
+            'rejection_reason' => 'The licence image is blurred.',
+        ]);
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertOk()
+            ->assertJsonPath('data.rejection_reason', 'The licence image is blurred.');
+    }
+
+    /**
+     * The fake disk builds a temporary URL as the path with an `expiration` timestamp; the real disk signs it.
+     */
+    #[Test]
+    public function the_viewed_application_has_a_signed_licence_image_link_that_expires_after_5_minutes(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $licenceImageUrl = $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertOk()
+            ->json('data.licence_image_url');
+
+        parse_str((string) parse_url($licenceImageUrl, PHP_URL_QUERY), $query);
+        $this->assertSame((string) Carbon::parse('2027-03-10 10:05:00')->getTimestamp(), $query['expiration']);
+        $this->assertStringContainsString($application->licence_image->path(), $licenceImageUrl);
+    }
+
+    #[Test]
+    public function the_viewed_application_has_no_image_bytes_and_no_raw_image_path(): void
+    {
+        $application = DriverApplication::factory()->create();
+        Storage::disk(DriverApplication::LicenceImageDisk)->put($application->licence_image->path(), 'licence-image-bytes');
+
+        $response = $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertOk()
+            ->assertJsonMissingPath('data.licence_image');
+
+        $contentWithoutLink = str_replace(
+            json_encode($response->json('data.licence_image_url')),
+            '',
+            $response->getContent(),
+        );
+        $this->assertStringNotContainsString($application->licence_image->path(), $contentWithoutLink);
+        $this->assertStringNotContainsString('licence-image-bytes', $response->getContent());
+    }
+
+    #[Test]
+    public function viewing_an_unknown_application_is_not_found(): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Admin), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', 999999))
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function a_rider_on_the_admin_panel_cannot_view_an_application(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::AdminPanel))
+            ->getJson(route('admin.driver-applications.show', $application))
+            ->assertForbidden();
+    }
+
+    #[Test]
+    public function viewing_an_application_without_a_credential_is_unauthenticated(): void
+    {
+        $application = DriverApplication::factory()->create();
+
+        $this->getJson(route('admin.driver-applications.show', $application))
             ->assertUnauthorized();
     }
 

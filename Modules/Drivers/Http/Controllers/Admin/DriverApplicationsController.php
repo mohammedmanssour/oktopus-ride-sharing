@@ -25,4 +25,14 @@ class DriverApplicationsController extends Controller
 
         return fractal($applications, new AdminDriverApplicationTransformer)->respond();
     }
+
+    /**
+     * An admin views one application of any status, with a link to its licence image.
+     */
+    public function show(DriverApplication $driverApplication): JsonResponse
+    {
+        return fractal($driverApplication->load('user'), new AdminDriverApplicationTransformer)
+            ->parseIncludes(['licence_image_url'])
+            ->respond();
+    }
 }
