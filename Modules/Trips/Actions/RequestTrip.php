@@ -6,19 +6,23 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Cities\Models\City;
+use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Exceptions\JourneyUnavailableException;
+use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
-use Modules\Trips\Support\Distance;
 use Modules\Users\Models\User;
 use Throwable;
 
 /**
- * A rider requests a trip: a new requested trip, priced with the city's current tariff from its straight-line distance.
+ * A rider requests a trip: a new requested trip, priced with the city's current tariff from its journey.
  *
- * The check in code gives the clear error first. Two requests at once can both pass it, so the
+ * An open trip is refused before the maps provider call. The distance limits apply to the road distance.
+ *
+ * The open-trip check in code gives the clear error first. Two requests at once can both pass it, so the
  * partial unique index has the last word, and its violation becomes the same error.
  */
 class RequestTrip
@@ -26,19 +30,25 @@ class RequestTrip
     use AsFake,
         AsObject;
 
+    public function __construct(private readonly MapsProvider $maps) {}
+
     /**
      * @throws TripDistanceOutOfRangeException
      * @throws OpenTripExistsException
+     * @throws JourneyUnavailableException
+     * @throws NoRoadJourneyException
      */
     public function handle(User $rider, TripRequestData $data): Trip
     {
-        $metres = Distance::straightLineMetres($data->pickup, $data->dropoff);
-
-        if ($metres < Trip::MinimumDistanceMetres || $metres > Trip::MaximumDistanceMetres) {
-            throw new TripDistanceOutOfRangeException;
+        if ($rider->hasOpenTrip()) {
+            throw new OpenTripExistsException;
         }
 
-        $this->ensureRiderHasNoOpenTrip($rider);
+        $journey = $this->maps->journey($data->pickup, $data->dropoff);
+
+        if ($journey->metres < Trip::MinimumDistanceMetres || $journey->metres > Trip::MaximumDistanceMetres) {
+            throw new TripDistanceOutOfRangeException;
+        }
 
         $tariff = City::query()->findOrFail($data->city_id)->currentTariff()->firstOrFail();
 
@@ -49,20 +59,14 @@ class RequestTrip
                 'tariff_id' => $tariff->id,
                 'pickup' => $data->pickup,
                 'dropoff' => $data->dropoff,
-                'distance_metres' => $metres,
+                'distance_metres' => $journey->metres,
+                'predicted_seconds' => $journey->seconds,
                 'currency' => $tariff->currency,
-                'estimate' => EstimateTrip::make()->handle($tariff, $metres),
+                'estimate' => EstimateTrip::make()->handle($tariff, $journey->metres, $journey->seconds),
                 'status' => TripStatus::Requested,
             ]);
         } catch (UniqueConstraintViolationException $exception) {
             throw $this->conflictFor($exception);
-        }
-    }
-
-    private function ensureRiderHasNoOpenTrip(User $rider): void
-    {
-        if ($rider->trips()->whereIn('status', TripStatus::open())->exists()) {
-            throw new OpenTripExistsException;
         }
     }
 

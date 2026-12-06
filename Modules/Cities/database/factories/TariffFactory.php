@@ -35,13 +35,14 @@ class TariffFactory extends Factory
     }
 
     /**
-     * The fares in minor units, in the tariff's currency. The per-minute fare stays random.
+     * The fares in minor units, in the tariff's currency.
      */
-    public function fares(int $baseFare, int $perKmFare, int $minimumFare): static
+    public function fares(int $baseFare, int $perKmFare, int $perMinuteFare, int $minimumFare): static
     {
         return $this->state([
             'base_fare' => fn (array $attributes): Money => $this->money($baseFare, $attributes),
             'per_km_fare' => fn (array $attributes): Money => $this->money($perKmFare, $attributes),
+            'per_minute_fare' => fn (array $attributes): Money => $this->money($perMinuteFare, $attributes),
             'minimum_fare' => fn (array $attributes): Money => $this->money($minimumFare, $attributes),
         ]);
     }

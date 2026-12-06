@@ -8,9 +8,12 @@ use Illuminate\Testing\TestResponse;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Exceptions\JourneyUnavailableException;
+use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
+use Modules\Trips\Tests\Support\FakesMapsProvider;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
@@ -22,6 +25,7 @@ use Tests\TestCase;
 class TripsControllerTest extends TestCase
 {
     use CreatesUsersWithRoles,
+        FakesMapsProvider,
         RefreshDatabase;
 
     protected function setUp(): void
@@ -32,14 +36,15 @@ class TripsControllerTest extends TestCase
     }
 
     /**
-     * 0.111 degrees of latitude is 12,342.64 m, so 12,343 m; 200 × 12.343 = 2,468.6 rounds to 2,469, plus the base fare of 500.
+     * 500 + 200 × 12.345 (2,469) + 50 × 900 ÷ 60 (750) = 3,719.
      */
     #[Test]
-    public function a_rider_requests_a_trip_and_gets_it_with_its_estimate(): void
+    public function a_rider_requests_a_trip_and_gets_it_with_its_journey_and_its_estimate(): void
     {
         $rider = User::factory()->create();
         $city = City::factory()->create(['name' => 'Dubai']);
-        Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create();
+        Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
+        $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
 
         $response = $this->withToken($this->tokenFor($rider, Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
@@ -52,12 +57,13 @@ class TripsControllerTest extends TestCase
             'city' => ['data' => ['id' => $city->id, 'name' => 'Dubai', 'created_at' => '2027-03-10T10:00:00.000000Z']],
             'pickup' => ['latitude' => 0, 'longitude' => 0],
             'dropoff' => ['latitude' => 0.111, 'longitude' => 0],
-            'distance_metres' => 12_343,
+            'distance_metres' => 12_345,
+            'predicted_seconds' => 900,
             'estimate' => [
-                'raw' => '2969',
-                'decimal' => 29.69,
+                'raw' => '3719',
+                'decimal' => 37.19,
                 'currency' => 'AED',
-                'formatted' => "AED\u{00A0}29.69",
+                'formatted' => "AED\u{00A0}37.19",
             ],
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
@@ -66,22 +72,24 @@ class TripsControllerTest extends TestCase
         $this->assertSame($rider->id, $trip->rider_id);
         $this->assertSame($city->refresh()->current_tariff_id, $trip->tariff_id);
         $this->assertSame(TripStatus::Requested, $trip->status);
-        $this->assertSame(12_343, $trip->distance_metres);
+        $this->assertSame(12_345, $trip->distance_metres);
+        $this->assertSame(900, $trip->predicted_seconds);
         $this->assertSame('AED', $trip->currency);
-        $this->assertSame('2969', $trip->estimate->getAmount());
+        $this->assertSame('3719', $trip->estimate->getAmount());
     }
 
     #[Test]
     public function a_tariff_change_after_the_request_leaves_the_trip_and_its_answer_unchanged(): void
     {
-        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create()->city;
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 0, minimumFare: 1000)->current()->create()->city;
+        $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
         $answer = $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated()
             ->json();
         $pricedWith = $city->current_tariff_id;
 
-        Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, minimumFare: 2000)->current()->create();
+        Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, perMinuteFare: 0, minimumFare: 2000)->current()->create();
 
         $trip = Trip::query()->sole();
         $this->assertSame($pricedWith, $trip->tariff_id);
@@ -90,14 +98,40 @@ class TripsControllerTest extends TestCase
     }
 
     #[Test]
-    public function a_trip_shorter_than_100_metres_is_refused_and_writes_no_row(): void
+    public function a_road_shorter_than_100_metres_returns_422_and_writes_no_row(): void
     {
-        $city = City::factory()->create();
+        $this->fakeMapsProvider()->returns(metres: 50, seconds: 20);
 
         $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.00045))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.00045))
             ->assertUnprocessable()
             ->assertJsonPath('message', (new TripDistanceOutOfRangeException)->getMessage());
+
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function a_maps_provider_failure_returns_503_and_writes_no_row(): void
+    {
+        $this->fakeMapsProvider()->fails();
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertServiceUnavailable()
+            ->assertJsonPath('message', (new JourneyUnavailableException)->getMessage());
+
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function no_road_between_the_points_returns_422_and_writes_no_row(): void
+    {
+        $this->fakeMapsProvider()->findsNoRoad();
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', (new NoRoadJourneyException)->getMessage());
 
         $this->assertSame(0, Trip::query()->count());
     }

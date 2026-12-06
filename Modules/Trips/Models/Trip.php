@@ -29,7 +29,8 @@ use Modules\Users\Models\User;
  * @property int $tariff_id
  * @property Point $pickup
  * @property Point $dropoff
- * @property int $distance_metres the straight-line distance, in whole metres
+ * @property int $distance_metres the distance the estimate used: the road distance, in whole metres
+ * @property int $predicted_seconds the predicted duration the estimate used, in whole seconds
  * @property string $currency the tariff's currency
  * @property Money $estimate
  * @property TripStatus $status
@@ -50,12 +51,12 @@ class Trip extends Model
     public const string OpenRiderIndex = 'trips_open_rider_unique';
 
     /**
-     * The shortest straight-line distance a rider may request.
+     * The shortest road distance a rider may request.
      */
     public const int MinimumDistanceMetres = 100;
 
     /**
-     * The longest straight-line distance a rider may request.
+     * The longest road distance a rider may request.
      */
     public const int MaximumDistanceMetres = 200_000;
 
@@ -71,6 +72,7 @@ class Trip extends Model
         'pickup',
         'dropoff',
         'distance_metres',
+        'predicted_seconds',
         'currency',
         'estimate',
         'status',
@@ -85,6 +87,7 @@ class Trip extends Model
             'pickup' => PointCast::class,
             'dropoff' => PointCast::class,
             'distance_metres' => 'integer',
+            'predicted_seconds' => 'integer',
             'estimate' => MoneyCast::class.':currency',
             'status' => TripStatus::class,
         ];

@@ -12,41 +12,67 @@ class EstimateTripTest extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * 500 + 200 × 12.345 (2,469) + 50 × 900 ÷ 60 (750) = 3,719.
+     */
     #[Test]
-    public function it_is_the_base_fare_plus_the_per_km_fare_for_the_distance(): void
+    public function it_is_the_base_fare_plus_the_per_km_fare_for_the_distance_plus_the_per_minute_fare_for_the_duration(): void
     {
-        $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->make();
+        $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->make();
 
-        $estimate = EstimateTrip::make()->handle($tariff, 12_345);
+        $estimate = EstimateTrip::make()->handle($tariff, 12_345, 900);
 
-        $this->assertSame('2969', $estimate->getAmount());
+        $this->assertSame('3719', $estimate->getAmount());
         $this->assertSame('AED', $estimate->getCurrency()->getCode());
     }
 
     #[Test]
     public function the_minimum_fare_wins_for_a_short_trip(): void
     {
-        $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, minimumFare: 1500)->make();
+        $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, perMinuteFare: 30, minimumFare: 1500)->make();
 
-        $this->assertSame('1500', EstimateTrip::make()->handle($tariff, 1_000)->getAmount());
+        $this->assertSame('1500', EstimateTrip::make()->handle($tariff, 1_000, 120)->getAmount());
     }
 
     #[Test]
-    public function half_a_minor_unit_rounds_up(): void
+    public function half_a_minor_unit_of_the_distance_term_rounds_up(): void
     {
-        $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 250, minimumFare: 100)->make();
+        $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 250, perMinuteFare: 0, minimumFare: 100)->make();
 
-        $this->assertSame('751', EstimateTrip::make()->handle($tariff, 1_002)->getAmount());
+        $this->assertSame('751', EstimateTrip::make()->handle($tariff, 1_002, 0)->getAmount());
     }
 
     /**
      * 1005 ÷ 1000 × 100 is 100.4999… in floating point; the exact ratio gives 100.5, rounded up to 101.
      */
     #[Test]
-    public function the_exact_ratio_does_not_lose_a_minor_unit(): void
+    public function the_exact_distance_ratio_does_not_lose_a_minor_unit(): void
     {
-        $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 100, minimumFare: 0)->make();
+        $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 100, perMinuteFare: 0, minimumFare: 0)->make();
 
-        $this->assertSame('101', EstimateTrip::make()->handle($tariff, 1_005)->getAmount());
+        $this->assertSame('101', EstimateTrip::make()->handle($tariff, 1_005, 0)->getAmount());
+    }
+
+    /**
+     * 1 × 90 ÷ 60 = 1.5, rounded up to 2.
+     */
+    #[Test]
+    public function half_a_minor_unit_of_the_duration_term_rounds_up(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 0, perMinuteFare: 1, minimumFare: 0)->make();
+
+        $this->assertSame('2', EstimateTrip::make()->handle($tariff, 0, 90)->getAmount());
+    }
+
+    /**
+     * 10,000 × 1 ÷ 60 = 166.67, rounded once to 167. A ratio of 1 ÷ 60 cut to 3 decimals gives 160 (0.016)
+     * or 170 (0.017): only the product first, then one division, gives 167.
+     */
+    #[Test]
+    public function the_per_minute_product_is_divided_by_60_only_after_the_multiplication(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 0, perMinuteFare: 10_000, minimumFare: 0)->make();
+
+        $this->assertSame('167', EstimateTrip::make()->handle($tariff, 0, 1)->getAmount());
     }
 }

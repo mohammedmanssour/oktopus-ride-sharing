@@ -237,7 +237,7 @@ The template supplies user registration and user login. This phase adds what the
 - Rules:
   - The maps provider interface and its adapters live in Trips, not in the shared layer.
   - The haversine code stays. Step 12 uses it.
-  - Decided (open point 4): the 100 metre and 200 kilometre limits use the road distance. A straight-line distance over 200 kilometres is refused before the provider call.
+  - Decided (open point 4): the 100 metre and 200 kilometre limits use the road distance.
   - The provider's metres and seconds are rounded half-up to whole numbers.
   - `perMinute × predictedSeconds` is calculated first, then divided by 60 and rounded half-up once.
   - A provider error or timeout refuses the request with "journey unavailable" (503). Step 12 replaces this with the fallback.
@@ -610,7 +610,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 1 | The allowed types and the maximum size of the licence image. Decided in 06: JPEG, PNG or PDF, at most 5 MB. | 06 |
 | 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
 | 3 | The value of the maps provider timeout. | 12 |
-| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance; a straight line over 200 km is refused before the provider call. The fallback is decided in 12. | 11, 12 |
+| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance. The fallback is decided in 12. | 11, 12 |
 | 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
 | 6 | A user with both roles who accepts their own trip. | 15 |
 | 7 | Which payment method the app uses when a rider has several. | 19 |

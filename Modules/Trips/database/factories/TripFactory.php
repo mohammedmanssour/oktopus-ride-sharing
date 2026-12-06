@@ -35,6 +35,7 @@ class TripFactory extends Factory
             'pickup' => Point::fromArray(['latitude' => 25.2048, 'longitude' => 55.2708]),
             'dropoff' => Point::fromArray(['latitude' => 25.1972, 'longitude' => 55.2744]),
             'distance_metres' => 917,
+            'predicted_seconds' => 110,
             'currency' => fn (array $attributes): string => Tariff::query()->whereKey($attributes['tariff_id'])->value('currency'),
             'estimate' => fn (array $attributes): Money => Money::fromInt(fake()->numberBetween(1000, 5000), new Currency($attributes['currency'])),
             'status' => TripStatus::Requested,

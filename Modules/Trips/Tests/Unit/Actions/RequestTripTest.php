@@ -9,10 +9,13 @@ use Modules\Cities\Models\Tariff;
 use Modules\Trips\Actions\RequestTrip;
 use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Exceptions\JourneyUnavailableException;
+use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Support\Distance;
+use Modules\Trips\Tests\Support\FakesMapsProvider;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -22,15 +25,20 @@ use Throwable;
 
 class RequestTripTest extends TestCase
 {
-    use RefreshDatabase;
+    use FakesMapsProvider,
+        RefreshDatabase;
 
+    /**
+     * 500 + 200 × 12.345 (2,469) + 50 × 900 ÷ 60 (750) = 3,719.
+     */
     #[Test]
-    public function it_stores_one_requested_trip_priced_with_the_citys_current_tariff(): void
+    public function it_stores_one_requested_trip_priced_from_its_journey_with_the_citys_current_tariff(): void
     {
         $rider = User::factory()->create();
-        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create()->city;
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create()->city;
+        $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
 
-        $trip = RequestTrip::make()->handle($rider, $this->tripRequest($city, metres: 12_345));
+        $trip = RequestTrip::make()->handle($rider, $this->tripRequest($city, metres: 10_000));
 
         $this->assertModelIs($trip, Trip::query()->sole());
         $trip->refresh();
@@ -39,20 +47,23 @@ class RequestTripTest extends TestCase
         $this->assertSame($city->current_tariff_id, $trip->tariff_id);
         $this->assertSame(TripStatus::Requested, $trip->status);
         $this->assertSame(12_345, $trip->distance_metres);
+        $this->assertSame(900, $trip->predicted_seconds);
         $this->assertSame('AED', $trip->currency);
-        $this->assertSame('2969', $trip->estimate->getAmount());
+        $this->assertSame('3719', $trip->estimate->getAmount());
         $this->assertSame(0.0, $trip->pickup->latitude);
         $this->assertSame(0.0, $trip->pickup->longitude);
-        $this->assertSame(0.1110213, $trip->dropoff->latitude);
+        $this->assertSame(0.0899322, $trip->dropoff->latitude);
         $this->assertSame(0.0, $trip->dropoff->longitude);
     }
 
     #[Test]
     #[TestWith([100])]
     #[TestWith([200_000])]
-    public function the_distance_limits_are_accepted(int $metres): void
+    public function the_road_distance_limits_are_accepted(int $metres): void
     {
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres));
+        $this->fakeMapsProvider()->returns(metres: $metres, seconds: 60);
+
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 100));
 
         $this->assertSame($metres, $trip->refresh()->distance_metres);
     }
@@ -61,11 +72,49 @@ class RequestTripTest extends TestCase
     #[TestWith([50])]
     #[TestWith([99])]
     #[TestWith([200_001])]
-    public function a_trip_shorter_than_100_metres_or_longer_than_200_kilometres_is_refused_and_writes_no_row(int $metres): void
+    public function a_road_shorter_than_100_metres_or_longer_than_200_kilometres_is_refused_and_writes_no_row(int $metres): void
     {
+        $this->fakeMapsProvider()->returns(metres: $metres, seconds: 60);
+
         $this->assertRefused(
             TripDistanceOutOfRangeException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres)),
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 100)),
+        );
+
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function a_straight_line_under_100_metres_with_a_road_of_100_metres_is_accepted(): void
+    {
+        $this->fakeMapsProvider()->returns(metres: 100, seconds: 30);
+
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 50));
+
+        $this->assertSame(100, $trip->refresh()->distance_metres);
+    }
+
+    #[Test]
+    public function a_maps_provider_failure_is_thrown_and_writes_no_row(): void
+    {
+        $this->fakeMapsProvider()->fails();
+
+        $this->assertRefused(
+            JourneyUnavailableException::class,
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function no_road_between_the_points_is_thrown_and_writes_no_row(): void
+    {
+        $this->fakeMapsProvider()->findsNoRoad();
+
+        $this->assertRefused(
+            NoRoadJourneyException::class,
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
         );
 
         $this->assertSame(0, Trip::query()->count());
@@ -88,11 +137,12 @@ class RequestTripTest extends TestCase
     #[Test]
     public function a_tariff_change_after_the_request_leaves_the_trip_unchanged(): void
     {
-        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create()->city;
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 0, minimumFare: 1000)->current()->create()->city;
+        $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
         $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest($city, metres: 12_345));
         $pricedWith = $city->current_tariff_id;
 
-        Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, minimumFare: 2000)->current()->create();
+        Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, perMinuteFare: 0, minimumFare: 2000)->current()->create();
 
         $trip->refresh();
         $this->assertNotSame($pricedWith, $city->refresh()->current_tariff_id);
@@ -105,16 +155,18 @@ class RequestTripTest extends TestCase
     #[TestWith(['matched'])]
     #[TestWith(['enRoute'])]
     #[TestWith(['inProgress'])]
-    public function a_rider_with_an_open_trip_is_refused_and_no_row_is_written(string $state): void
+    public function a_rider_with_an_open_trip_is_refused_without_calling_the_maps_provider_and_no_row_is_written(string $state): void
     {
         $rider = User::factory()->create();
         $open = Trip::factory()->for($rider, 'rider')->{$state}()->create();
+        $maps = $this->fakeMapsProvider();
 
         $this->assertRefused(
             OpenTripExistsException::class,
             fn () => RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000)),
         );
 
+        $maps->assertNotCalled();
         $this->assertModelIs($open, Trip::query()->sole());
     }
 

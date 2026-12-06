@@ -1,0 +1,35 @@
+{
+    "code": "Ok",
+    "routes": [
+        {
+            "geometry": "q~doCoodiI{@bBi@`AsAlCe@|@",
+            "legs": [
+                {
+                    "steps": [],
+                    "summary": "",
+                    "weight": 263.1,
+                    "duration": 260.5,
+                    "distance": 1234.5
+                }
+            ],
+            "weight_name": "routability",
+            "weight": 263.1,
+            "duration": 260.5,
+            "distance": 1234.5
+        }
+    ],
+    "waypoints": [
+        {
+            "hint": "",
+            "distance": 4.2,
+            "name": "Sheikh Zayed Road",
+            "location": [55.2708, 25.2048]
+        },
+        {
+            "hint": "",
+            "distance": 2.7,
+            "name": "Al Wasl Road",
+            "location": [55.2796, 25.2144]
+        }
+    ]
+}
