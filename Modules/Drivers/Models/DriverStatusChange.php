@@ -2,7 +2,7 @@
 
 namespace Modules\Drivers\Models;
 
-use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,7 +21,7 @@ use Modules\Users\Models\User;
  * @property int $user_id
  * @property ?int $previous_id the row this one replaces, null for a driver's first row
  * @property DriverStatus $status
- * @property CarbonImmutable $created_at
+ * @property CarbonInterface $created_at
  * @property-read User $user
  */
 class DriverStatusChange extends Model

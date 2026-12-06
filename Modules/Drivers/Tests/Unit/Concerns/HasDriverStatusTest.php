@@ -17,7 +17,7 @@ class HasDriverStatusTest extends TestCase
     #[Test]
     public function a_driver_with_no_history_is_offline_with_no_since(): void
     {
-        $status = User::factory()->create()->driverStatus();
+        $status = User::factory()->create()->currentStatus();
 
         $this->assertSame(DriverStatus::Offline, $status->status);
         $this->assertNull($status->since);
@@ -32,9 +32,9 @@ class HasDriverStatusTest extends TestCase
         $busy = DriverStatusChange::factory()->busy()->after($online)->create();
         DriverStatusChange::factory()->online()->create();
 
-        $status = $online->user->driverStatus();
+        $status = $online->user->currentStatus();
 
-        $this->assertModelIs($busy, $online->user->latestDriverStatusChange);
+        $this->assertModelIs($busy, $online->user->currentDriverStatus);
         $this->assertSame(DriverStatus::Busy, $status->status);
         $this->assertSame('2027-03-10 10:00:00', $status->since->toDateTimeString());
         $this->assertSame(2, $online->user->driverStatusChanges()->count());

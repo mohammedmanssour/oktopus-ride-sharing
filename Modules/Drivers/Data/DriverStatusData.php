@@ -2,7 +2,7 @@
 
 namespace Modules\Drivers\Data;
 
-use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Models\DriverStatusChange;
 use MohammedManssour\DTO\Concerns\AsDTO;
@@ -17,7 +17,7 @@ class DriverStatusData
 
     public DriverStatus $status;
 
-    public ?CarbonImmutable $since;
+    public ?CarbonInterface $since;
 
     public static function fromLatestChange(?DriverStatusChange $latest): static
     {

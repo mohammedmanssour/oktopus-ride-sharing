@@ -190,11 +190,11 @@ The template supplies user registration and user login. This phase adds what the
   - A busy driver cannot go offline.
   - Each status change adds one row to the status history. No row changes. A request that changes nothing adds no row. A driver with no row is offline.
   - Each new row names the row it replaces. A unique index lets one row replace a given row. A parallel change gets a clear conflict error (ADR 0007).
-  - The app keeps one position row for each driver. An update replaces it.
+  - Each position the driver sends adds one row to the position history. No row changes. The driver's position is their newest row.
   - Only an online or busy driver sends a position. The position time is the server time when the request arrives.
   - A position is stale when it is older than 30 seconds. The app computes this at read time, with a clock that tests can set.
   - `active-driver` refuses a user with no driver profile, or with a licence that expired before today. A refused online driver stays online.
-- Done when: 1,000 position updates from one driver leave one row; two parallel status changes for one driver leave one new history row.
+- Done when: 1,000 position updates from one driver leave 1,000 rows, and the position read is the newest; two parallel status changes for one driver leave one new history row.
 
 ---
 
@@ -520,7 +520,7 @@ The table gives the step for each feature. User registration and user login come
 | F20 | Driver can go online and offline. | 09 |
 | F21 | Driver cannot go offline while on a trip. | 09 |
 | F22 | Driver can send their current position. | 09 |
-| F23 | System keeps the last position of each driver and marks it stale after 30 seconds without an update. | 09 |
+| F23 | System keeps every position of each driver and marks the newest stale after 30 seconds without an update. | 09 |
 | F24 | Rider can view the position of the driver of their current trip. | 18 |
 | F25 | Driver can view their own position. | 09 |
 | F26 | Rider can view the vehicle plate of the driver of their current trip. | 18 |
@@ -602,6 +602,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 11 | A rider who removes their last payment method during a trip. | 14, 20 |
 | 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
+| 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
 
 ## 6. Out of scope
 

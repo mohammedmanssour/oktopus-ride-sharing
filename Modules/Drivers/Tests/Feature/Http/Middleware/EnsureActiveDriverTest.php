@@ -67,7 +67,7 @@ class EnsureActiveDriverTest extends TestCase
             ->assertJsonPath('message', (new DriverLicenceExpiredException)->getMessage());
 
         $this->assertModelIs($online, DriverStatusChange::query()->sole());
-        $this->assertSame(DriverStatus::Online, $driver->driverStatus()->status);
+        $this->assertSame(DriverStatus::Online, $driver->currentStatus()->status);
     }
 
     #[Test]

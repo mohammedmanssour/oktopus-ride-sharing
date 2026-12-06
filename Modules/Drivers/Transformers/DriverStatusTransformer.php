@@ -2,7 +2,7 @@
 
 namespace Modules\Drivers\Transformers;
 
-use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use League\Fractal\TransformerAbstract;
 use Modules\Drivers\Data\DriverStatusData;
 
@@ -12,7 +12,7 @@ use Modules\Drivers\Data\DriverStatusData;
 class DriverStatusTransformer extends TransformerAbstract
 {
     /**
-     * @return array{status: string, since: ?CarbonImmutable}
+     * @return array{status: string, since: ?CarbonInterface}
      */
     public function transform(DriverStatusData $data): array
     {

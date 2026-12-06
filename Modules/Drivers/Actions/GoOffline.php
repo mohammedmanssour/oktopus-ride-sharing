@@ -22,7 +22,7 @@ class GoOffline
 
     public function handle(User $driver): DriverStatusData
     {
-        $latest = $driver->latestDriverStatusChange()->first();
+        $latest = $driver->currentDriverStatus()->first();
         $current = DriverStatusData::fromLatestChange($latest);
 
         return match ($current->status) {

@@ -97,8 +97,11 @@ Every change of a driver's status, with the time it started. Entries are only ev
 _Avoid_: Status log, activity
 
 **Position**:
-A driver's last known location, as the server received it. A driver has one position at most; a new position replaces it.
+A location a driver sent, as the server received it. A driver's position is their newest one; older ones stay in the position history.
 _Avoid_: Location (for the stored value), GPS
+
+**Position history**:
+Every position a driver sent, with the time it arrived. Entries are only ever added; none is changed. The newest entry is the driver's position.
 
 **Stale position**:
 A position received more than 30 seconds ago.
