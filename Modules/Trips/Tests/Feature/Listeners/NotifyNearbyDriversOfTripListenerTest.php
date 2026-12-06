@@ -3,7 +3,6 @@
 namespace Modules\Trips\Tests\Feature\Listeners;
 
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
-use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +15,8 @@ use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Support\Point;
-use Modules\Trips\Listeners\NotifyNearbyDriversOfTrip;
+use Modules\Trips\Jobs\NotifyNearbyDriversOfTripJob;
+use Modules\Trips\Listeners\NotifyNearbyDriversOfTripListener;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Notifications\TripRequestedNotification;
 use Modules\Trips\Tests\Support\CreatesNearbyDrivers;
@@ -27,7 +27,7 @@ use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
-class NotifyNearbyDriversOfTripTest extends TestCase
+class NotifyNearbyDriversOfTripListenerTest extends TestCase
 {
     use CreatesNearbyDrivers,
         CreatesRidersWithPaymentMethods,
@@ -37,21 +37,23 @@ class NotifyNearbyDriversOfTripTest extends TestCase
 
     private City $city;
 
+    /**
+     * The delayed CheckTripWasAcceptedListener is faked: on the sync test queue it would run at once and cancel
+     * the trip under test. It has its own tests.
+     */
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->travelTo(Carbon::parse('2027-03-10 10:00:00'));
         $this->city = Tariff::factory()->current()->create()->city;
+        Queue::fake([CallQueuedListener::class]);
     }
 
     #[Test]
-    public function it_is_queued_after_the_commit(): void
+    public function it_runs_after_the_commit(): void
     {
-        $listener = new NotifyNearbyDriversOfTrip;
-
-        $this->assertInstanceOf(ShouldQueueAfterCommit::class, $listener);
-        $this->assertInstanceOf(ShouldHandleEventsAfterCommit::class, $listener);
+        $this->assertInstanceOf(ShouldHandleEventsAfterCommit::class, new NotifyNearbyDriversOfTripListener);
     }
 
     #[Test]
@@ -118,18 +120,19 @@ class NotifyNearbyDriversOfTripTest extends TestCase
     }
 
     /**
-     * The notifications go out on the queue, so a slow or failed listener never fails the trip request.
+     * The notifications go out on the queue, so a slow or failed search never fails the trip request.
      */
     #[Test]
-    public function the_trip_request_does_not_wait_for_the_notifications(): void
+    public function the_trip_request_queues_the_search_once_with_the_new_trip_and_does_not_wait_for_it(): void
     {
-        Queue::fake([CallQueuedListener::class]);
+        Queue::fake([NotifyNearbyDriversOfTripJob::class, CallQueuedListener::class]);
         Notification::fake();
         $this->driverNorthOf($this->pickup(), 1_000);
 
         $this->requestTrip()->assertCreated();
 
-        Queue::assertPushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === NotifyNearbyDriversOfTrip::class);
+        Queue::assertPushedTimes(NotifyNearbyDriversOfTripJob::class, 1);
+        Queue::assertPushed(NotifyNearbyDriversOfTripJob::class, fn (NotifyNearbyDriversOfTripJob $job): bool => $job->trip->is(Trip::query()->sole()));
         Notification::assertNothingSent();
     }
 

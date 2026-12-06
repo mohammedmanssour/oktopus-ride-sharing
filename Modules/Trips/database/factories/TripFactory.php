@@ -7,6 +7,7 @@ use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Support\Money;
 use Modules\Shared\Support\Point;
+use Modules\Trips\Enums\TripCancellationReason;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
@@ -83,8 +84,15 @@ class TripFactory extends Factory
         return $this->state(['status' => TripStatus::Completed]);
     }
 
+    /**
+     * A trip cancelled because no driver accepted it during the search for drivers.
+     */
     public function cancelled(): static
     {
-        return $this->state(['status' => TripStatus::Cancelled]);
+        return $this->state([
+            'status' => TripStatus::Cancelled,
+            'cancelled_at' => now(),
+            'cancellation_reason' => TripCancellationReason::NoDriverAccepted,
+        ]);
     }
 }

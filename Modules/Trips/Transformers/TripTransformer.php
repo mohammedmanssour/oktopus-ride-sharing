@@ -26,7 +26,7 @@ class TripTransformer extends TransformerAbstract
     protected array $availableIncludes = ['driver'];
 
     /**
-     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, matched_at: ?Carbon, created_at: ?Carbon}
+     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, matched_at: ?Carbon, cancellation_reason: ?array{code: string, message: string}, created_at: ?Carbon}
      */
     public function transform(Trip $model): array
     {
@@ -46,6 +46,7 @@ class TripTransformer extends TransformerAbstract
             'estimate' => $model->estimate->transform(),
             'estimate_is_approximate' => $model->estimate_is_approximate,
             'matched_at' => $model->matched_at,
+            'cancellation_reason' => $model->cancellation_reason?->transform(),
             'created_at' => $model->created_at,
         ];
     }

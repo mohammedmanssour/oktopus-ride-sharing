@@ -43,7 +43,7 @@ class MatchTrip
      */
     public function handle(User $driver, Trip $trip): Trip
     {
-        if ($trip->status !== TripStatus::Requested) {
+        if (! $trip->isRequested()) {
             throw (new ModelNotFoundException)->setModel(Trip::class, [$trip->id]);
         }
 

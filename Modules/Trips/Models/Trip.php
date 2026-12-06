@@ -15,6 +15,7 @@ use Modules\Shared\Casts\Point as PointCast;
 use Modules\Shared\Support\Money;
 use Modules\Shared\Support\Point;
 use Modules\Trips\database\factories\TripFactory;
+use Modules\Trips\Enums\TripCancellationReason;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Transformers\TripTransformer;
 use Modules\Users\Models\User;
@@ -37,6 +38,8 @@ use Modules\Users\Models\User;
  * @property bool $estimate_is_approximate whether the maps provider gave no journey, so the estimate used the straight-line distance
  * @property TripStatus $status
  * @property ?Carbon $matched_at when a driver accepted the trip; null until the match
+ * @property ?Carbon $cancelled_at when the trip was cancelled; null until the cancel
+ * @property ?TripCancellationReason $cancellation_reason why the trip was cancelled; null until the cancel
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  * @property-read User $rider
@@ -83,6 +86,8 @@ class Trip extends Model
         'estimate_is_approximate',
         'status',
         'matched_at',
+        'cancelled_at',
+        'cancellation_reason',
     ];
 
     /**
@@ -99,6 +104,8 @@ class Trip extends Model
             'estimate_is_approximate' => 'boolean',
             'status' => TripStatus::class,
             'matched_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+            'cancellation_reason' => TripCancellationReason::class,
         ];
     }
 
@@ -156,6 +163,11 @@ class Trip extends Model
     protected function open(Builder $query): void
     {
         $query->whereIn('status', TripStatus::open());
+    }
+
+    public function isRequested(): bool
+    {
+        return $this->status === TripStatus::Requested;
     }
 
     public static function transformer(): TripTransformer

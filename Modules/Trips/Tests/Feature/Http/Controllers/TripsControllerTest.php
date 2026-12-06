@@ -3,15 +3,18 @@
 namespace Modules\Trips\Tests\Feature\Http\Controllers;
 
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Mockery;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
+use Modules\Trips\Actions\CancelTripNoDriverAccepted;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Events\TripRequested;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
@@ -37,11 +40,16 @@ class TripsControllerTest extends TestCase
         RefreshDatabase,
         StartsNextRequest;
 
+    /**
+     * The delayed CheckTripWasAcceptedListener is faked: on the sync test queue it would run at once and cancel
+     * the trip under test. It has its own tests.
+     */
     protected function setUp(): void
     {
         parent::setUp();
 
         Carbon::setTestNow('2027-03-10 10:00:00');
+        Queue::fake([CallQueuedListener::class]);
     }
 
     /**
@@ -76,6 +84,7 @@ class TripsControllerTest extends TestCase
             ],
             'estimate_is_approximate' => false,
             'matched_at' => null,
+            'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
         $response->assertJsonMissingPath('data.rider');
@@ -155,6 +164,7 @@ class TripsControllerTest extends TestCase
             ],
             'estimate_is_approximate' => true,
             'matched_at' => null,
+            'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
 
@@ -382,6 +392,28 @@ class TripsControllerTest extends TestCase
             ->assertJsonPath('data.status', $trip->status->value)
             ->assertJsonPath('data.estimate.raw', $trip->estimate->getAmount())
             ->assertJsonMissingPath('data.rider');
+    }
+
+    #[Test]
+    public function a_trip_no_driver_accepted_shows_the_reason_and_the_rider_can_request_a_new_trip(): void
+    {
+        $rider = $this->riderWithPaymentMethod();
+        $trip = Trip::factory()->for($rider, 'rider')->requested()->create();
+        CancelTripNoDriverAccepted::make()->handle($trip);
+        $token = $this->tokenFor($rider, Channel::UserApp);
+
+        $this->withToken($token)
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.cancellation_reason', [
+                'code' => 'no_driver_accepted',
+                'message' => 'No driver accepted your trip. Try again later.',
+            ]);
+
+        $this->withToken($token)
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertCreated();
     }
 
     /**

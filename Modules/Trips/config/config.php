@@ -31,5 +31,16 @@ return [
          * A nearby driver is within this straight-line distance of the trip's pickup point, in metres.
          */
         'radius_metres' => (int) env('TRIPS_MATCHING_RADIUS_METRES', 2000),
+
+        /*
+         * Seconds after a trip request during which the app keeps searching for nearby drivers and notifying
+         * them. When the time is over and no driver accepted, the app cancels the trip.
+         */
+        'search_seconds' => (int) env('TRIPS_MATCHING_SEARCH_SECONDS', 300),
+
+        /*
+         * Seconds between two tries of the nearby-driver search.
+         */
+        'search_retry_seconds' => (int) env('TRIPS_MATCHING_SEARCH_RETRY_SECONDS', 30),
     ],
 ];

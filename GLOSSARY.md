@@ -133,7 +133,7 @@ A trip that is not completed or cancelled. A rider has one open trip at most.
 _Avoid_: Active trip
 
 **Trip notification**:
-The message that tells a nearby driver about a requested trip. It gives the driver no right to the trip.
+The message that tells a nearby driver about a requested trip. A driver can get several for one trip while the app searches for drivers. It gives the driver no right to the trip.
 _Avoid_: Trip offer, dispatch, alert
 
 **Match**:
