@@ -294,7 +294,7 @@ The template supplies user registration and user login. This phase adds what the
 - Depends on: 10.
 - Build:
   - A payment provider interface in Billing (`Contracts/PaymentProvider`), reached through the `Billing` facade (ADR 0008). Two adapters: Stripe through Laravel Cashier, and a fake for development and tests. Configuration chooses one (`billing.payments.provider`); the fake is the default in tests and in `.env.example`, Stripe when nothing is set.
-  - A billing profile for each rider (`billing_profiles`): Cashier's billable model, with the provider, the provider's customer reference, Cashier's `pm_type` and `pm_last_four`, and the default payment method.
+  - A billing profile for each rider (`billing_profiles`): Cashier's billable model, with Cashier's `stripe_id` (null with the fake), `pm_type` and `pm_last_four`, and the default payment method.
   - A rider adds a payment method through a SetupIntent: `POST /payment-methods` creates the billing profile and the provider's customer when needed, and returns the `client_secret`. The user app finishes the SetupIntent with the provider's SDK.
   - The `payment_method.attached` webhook, through Cashier's webhook route, saves the payment method. `payment_method.detached` removes it.
   - A rider lists their payment methods (`GET /payment-methods`, newest first, each with `is_default`), makes one the default (`PUT /payment-methods/{payment-method}`, no body), and removes one that is not the default (`DELETE /payment-methods/{payment-method}`).
