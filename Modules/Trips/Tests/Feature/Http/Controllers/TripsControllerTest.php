@@ -73,6 +73,7 @@ class TripsControllerTest extends TestCase
                 'formatted' => "AED\u{00A0}37.19",
             ],
             'estimate_is_approximate' => false,
+            'matched_at' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
         $response->assertJsonMissingPath('data.rider');
@@ -151,6 +152,7 @@ class TripsControllerTest extends TestCase
                 'formatted' => "AED\u{00A0}29.69",
             ],
             'estimate_is_approximate' => true,
+            'matched_at' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
 

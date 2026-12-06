@@ -342,6 +342,7 @@ The template supplies user registration and user login. This phase adds what the
     4. The driver is online. An offline driver or a busy driver gets 409.
   - The route uses `driver-app` and `active-driver`.
   - Mark busy is `ChangeDriverStatus` with the target busy. Trips calls it directly.
+  - Busy → online happens only when the trip ends. Go online refuses a busy driver (409).
   - Decided (open point 5): a requested trip with nearby drivers has no expiry. The rider cancels it in step 18.
   - Decided (open point 6): a user with both roles cannot accept their own trip. The view by id stays as in step 10.
 - Done when: an online driver accepts a requested trip; an offline driver is refused; a driver cannot accept their own trip; a trip with no nearby driver is cancelled after the delay; a driver outside the radius gets no notification.

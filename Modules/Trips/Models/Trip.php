@@ -25,6 +25,7 @@ use Modules\Users\Models\User;
  *
  * @property int $id
  * @property int $rider_id
+ * @property ?int $driver_id the driver who accepted the trip; null until the match
  * @property int $city_id
  * @property int $tariff_id
  * @property Point $pickup
@@ -35,9 +36,11 @@ use Modules\Users\Models\User;
  * @property Money $estimate
  * @property bool $estimate_is_approximate whether the maps provider gave no journey, so the estimate used the straight-line distance
  * @property TripStatus $status
+ * @property ?Carbon $matched_at when a driver accepted the trip; null until the match
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  * @property-read User $rider
+ * @property-read ?User $driver
  * @property-read City $city
  * @property-read Tariff $tariff
  */
@@ -68,6 +71,7 @@ class Trip extends Model
      */
     protected $fillable = [
         'rider_id',
+        'driver_id',
         'city_id',
         'tariff_id',
         'pickup',
@@ -78,6 +82,7 @@ class Trip extends Model
         'estimate',
         'estimate_is_approximate',
         'status',
+        'matched_at',
     ];
 
     /**
@@ -93,6 +98,7 @@ class Trip extends Model
             'estimate' => MoneyCast::class.':currency',
             'estimate_is_approximate' => 'boolean',
             'status' => TripStatus::class,
+            'matched_at' => 'datetime',
         ];
     }
 
@@ -102,6 +108,16 @@ class Trip extends Model
     public function rider(): BelongsTo
     {
         return $this->belongsTo(User::class, 'rider_id');
+    }
+
+    /**
+     * The driver who accepted the trip, from the match on.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function driver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'driver_id');
     }
 
     /**

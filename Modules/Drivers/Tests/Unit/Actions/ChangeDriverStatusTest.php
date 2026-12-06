@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
+use Modules\Drivers\Exceptions\DriverOfflineException;
 use Modules\Drivers\Exceptions\ParallelStatusChangeException;
 use Modules\Drivers\Models\DriverStatusChange;
 use Modules\Users\Models\User;
@@ -111,13 +112,58 @@ class ChangeDriverStatusTest extends TestCase
     }
 
     #[Test]
-    public function a_busy_driver_going_online_is_refused_and_no_row_is_added(): void
+    public function an_online_driver_becomes_busy_with_a_row_that_replaces_the_online_row(): void
+    {
+        $online = DriverStatusChange::factory()->online()->create();
+
+        $status = ChangeDriverStatus::make()->handle($online->user, DriverStatus::Busy);
+
+        $row = DriverStatusChange::query()->where('previous_id', $online->id)->sole();
+        $this->assertSame(DriverStatus::Busy, $row->status);
+        $this->assertSame(DriverStatus::Busy, $status->status);
+        $this->assertModelIs($row, $online->user->currentDriverStatus);
+    }
+
+    #[Test]
+    public function a_busy_driver_goes_online_with_a_row_that_replaces_the_busy_row(): void
     {
         $busy = DriverStatusChange::factory()->busy()->create();
 
-        $this->expectRefusal(DriverBusyException::class, fn () => ChangeDriverStatus::make()->handle($busy->user, DriverStatus::Online));
+        $status = ChangeDriverStatus::make()->handle($busy->user, DriverStatus::Online);
+
+        $row = DriverStatusChange::query()->where('previous_id', $busy->id)->sole();
+        $this->assertSame(DriverStatus::Online, $row->status);
+        $this->assertSame(DriverStatus::Online, $status->status);
+    }
+
+    #[Test]
+    public function a_busy_driver_becoming_busy_adds_no_row_and_gets_the_current_status(): void
+    {
+        $busy = DriverStatusChange::factory()->busy()->create();
+
+        $status = ChangeDriverStatus::make()->handle($busy->user, DriverStatus::Busy);
 
         $this->assertModelIs($busy, DriverStatusChange::query()->sole());
+        $this->assertSame(DriverStatus::Busy, $status->status);
+    }
+
+    #[Test]
+    public function an_offline_driver_becoming_busy_is_refused_and_no_row_is_added(): void
+    {
+        $online = DriverStatusChange::factory()->online()->create();
+        $offline = DriverStatusChange::factory()->offline()->after($online)->create();
+
+        $this->expectRefusal(DriverOfflineException::class, fn () => ChangeDriverStatus::make()->handle($offline->user, DriverStatus::Busy));
+
+        $this->assertSame(2, DriverStatusChange::query()->count());
+    }
+
+    #[Test]
+    public function a_driver_with_no_history_becoming_busy_is_refused_and_no_row_is_added(): void
+    {
+        $this->expectRefusal(DriverOfflineException::class, fn () => ChangeDriverStatus::make()->handle(User::factory()->create(), DriverStatus::Busy));
+
+        $this->assertSame(0, DriverStatusChange::query()->count());
     }
 
     #[Test]

@@ -56,9 +56,16 @@ class TripFactory extends Factory
         return $this->state(['status' => TripStatus::Requested]);
     }
 
+    /**
+     * A trip a driver accepted: it has the driver and the time of the match.
+     */
     public function matched(): static
     {
-        return $this->state(['status' => TripStatus::Matched]);
+        return $this->state([
+            'status' => TripStatus::Matched,
+            'driver_id' => User::factory(),
+            'matched_at' => now(),
+        ]);
     }
 
     public function enRoute(): static
