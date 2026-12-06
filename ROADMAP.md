@@ -321,16 +321,30 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Trips, with Drivers. Feature: F37.
 - Depends on: 14.
 - Build:
-  - An online driver accepts a requested trip. The trip moves to "matched" and stores the driver.
-  - The code reads the trip, checks that it is requested, writes the driver, and then asks Drivers to mark the driver busy.
+  - When a rider requests a trip, the controller dispatches `TripRequested`. A queued listener finds the nearby drivers with one SQL query and sends each one a trip notification (database channel).
+  - A delayed job runs the same query 60 seconds after the request. When it finds no nearby driver and the trip is still requested, it cancels the trip with the reason `no_nearby_driver` and notifies the rider (database channel).
+  - An online driver accepts a requested trip: `POST /api/driver/trips/{trip}/match` (`TripMatchesController@store`). The trip moves to "matched" and stores the driver and `matched_at`. The response is 201 with the trip, without the rider's identity.
+  - The match and the busy mark are in one transaction.
+  - `DriverStatus` holds the allowed moves: offline → online; online → offline or busy; busy → online. `ChangeDriverStatus` refuses every other move.
 - Rules:
-  - Only a driver who is online can accept. An offline or busy driver gets a clear error.
-  - A trip that is not in the state "requested" cannot be accepted.
-  - The accept route uses `active-driver`.
-  - Mark busy is a Drivers Action. Trips calls it directly.
-  - Decide open point 6: a user with both roles sees their own requested trip on the driver app (step 10).
-  - Decide open point 15 before this step.
-- Done when: an online driver accepts a requested trip; an offline driver is refused.
+  - Decided (open point 15): the app tells nearby drivers through a database notification (ADR 0009). There is no route to read the notifications. Real-time push comes later.
+  - A nearby driver is online, has a licence valid today, has a position that is not stale, is within 2,000 metres (`trips.matching.radius_metres`) of the pickup point in straight-line distance, is not the rider of the trip, and has no open trip as a rider.
+  - The query is plain SQL in Postgres: haversine with a latitude and longitude box first. No PostGIS.
+  - A notification holds the trip id, the pickup, the drop-off, the estimate, `estimate_is_approximate`, and the driver's distance to the pickup. It holds no rider identity.
+  - A notification failure does not fail the trip request.
+  - Nobody gets a second notification: not a driver who comes online later, not a driver the delayed check finds.
+  - The delay is `trips.matching.cancel_delay_seconds`, 60. The cancel is a conditional update on the status "requested", so a trip matched in the meantime stays matched. The trip stores `cancelled_at` and `cancellation_reason`. The rider's trip shows the reason code and the message "No driver is near your pickup point. Try again later."
+  - Any online driver can accept a requested trip, also a driver who got no notification.
+  - The match checks, in this order:
+    1. The trip exists and is requested. If not: 404, the same as the view (step 10).
+    2. The driver is not the rider of the trip. If not: 409, "You cannot accept your own trip."
+    3. The driver has no open trip as a rider. If not: 409, "You have an open trip as a rider."
+    4. The driver is online. An offline driver or a busy driver gets 409.
+  - The route uses `driver-app` and `active-driver`.
+  - Mark busy is `ChangeDriverStatus` with the target busy. Trips calls it directly.
+  - Decided (open point 5): a requested trip with nearby drivers has no expiry. The rider cancels it in step 18.
+  - Decided (open point 6): a user with both roles cannot accept their own trip. The view by id stays as in step 10.
+- Done when: an online driver accepts a requested trip; an offline driver is refused; a driver cannot accept their own trip; a trip with no nearby driver is cancelled after the delay; a driver outside the radius gets no notification.
 
 #### Step 16: Exactly one winner
 
@@ -338,7 +352,6 @@ The template supplies user registration and user login. This phase adds what the
 - Depends on: 15.
 - Build:
   - The match becomes one conditional update: set the driver only where the trip is still requested. The number of changed rows decides the winner.
-  - The busy mark is in the same transaction as the match.
 - Rules:
   - Decided: no row lock with a wait. One statement decides. Reason: no lock wait under load, and the test is simple.
   - A loser gets a clear "already taken" error and stays online.
@@ -636,8 +649,8 @@ The feature list does not decide these points. Each point is decided in the name
 | 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
 | 3 | The value of the maps provider timeout. Decided in 12: 2 seconds for each attempt, one retry. | 12 |
 | 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance. The fallback is decided in 12: the straight-line distance. | 11, 12 |
-| 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
-| 6 | A user with both roles who accepts their own trip. | 15 |
+| 5 | A requested trip that no driver accepts. The feature list gives it no expiry. Decided in 15: no expiry when a nearby driver exists. With no nearby driver after 60 seconds, the app cancels the trip. | 10, 15 |
+| 6 | A user with both roles who accepts their own trip. Decided in 15: refused (409). | 15 |
 | 7 | Which payment method the app uses when a rider has several. Decided in 14: the rider's default payment method. | 14 |
 | 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. | 17, 26 |
 | 9 | The names of the payment statuses of a trip. | 19 |
@@ -646,8 +659,9 @@ The feature list does not decide these points. Each point is decided in the name
 | 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
-| 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). | 15 |
+| 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). Decided in 15: a database notification to nearby drivers (ADR 0009). | 15 |
 | 16 | The distance of the final fare for a trip with an approximate estimate: the straight-line distance from the request, or a new measure at completion. | 17 |
+| 17 | A busy driver who requests a trip as a rider. | 18 |
 
 ## 6. Out of scope
 
@@ -657,6 +671,6 @@ These are not part of the roadmap:
 - Deployment to a named platform.
 - Service discovery, message brokers between services, sharding, more than one region.
 - Address search. Riders send coordinates.
-- Real-time push. Clients read positions by polling.
-- Dispatch logic: nearest driver, surge pricing.
+- Real-time push. Clients read positions by polling. The app sends database notifications.
+- Dispatch logic: nearest driver, surge pricing. The trip notification goes to every nearby driver, with no ranking. The first driver who accepts wins.
 - Taxes, invoices, settlement in more than one currency.

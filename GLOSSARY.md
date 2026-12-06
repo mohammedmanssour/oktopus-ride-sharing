@@ -106,6 +106,10 @@ Every position a driver sent, with the time it arrived. Entries are only ever ad
 **Stale position**:
 A position received more than 30 seconds ago.
 
+**Nearby driver**:
+An online driver with a valid licence and a position that is not stale, within a set distance of a trip's pickup point. The rider of a trip is never a nearby driver of it.
+_Avoid_: Closest driver, available driver
+
 ## Trips
 
 **Trip**:
@@ -127,6 +131,14 @@ _Avoid_: Trip state, phase
 **Open trip**:
 A trip that is not completed or cancelled. A rider has one open trip at most.
 _Avoid_: Active trip
+
+**Trip notification**:
+The message that tells a nearby driver about a requested trip. It gives the driver no right to the trip.
+_Avoid_: Trip offer, dispatch, alert
+
+**Match**:
+A driver accepts a requested trip. The trip becomes matched and stores the driver. Any online driver can make the match, not only a nearby driver.
+_Avoid_: Assignment, dispatch, booking
 
 **Estimate**:
 The fare given to the rider when they request a trip. It never changes after that.
