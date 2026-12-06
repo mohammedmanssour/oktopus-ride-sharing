@@ -2,7 +2,9 @@
 
 namespace Modules\Drivers\Providers;
 
+use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Modules\Drivers\Http\Middleware\EnsureActiveDriver;
 
 class DriversServiceProvider extends ServiceProvider
 {
@@ -14,6 +16,15 @@ class DriversServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
+        $this->registerMiddlewareAliases();
+    }
+
+    /**
+     * `active-driver` lives here, not in the driver-app group, so Users does not depend on Drivers.
+     */
+    protected function registerMiddlewareAliases(): void
+    {
+        $this->app->make(Router::class)->aliasMiddleware('active-driver', EnsureActiveDriver::class);
     }
 
     /**
