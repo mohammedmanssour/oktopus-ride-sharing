@@ -106,6 +106,36 @@ Every position a driver sent, with the time it arrived. Entries are only ever ad
 **Stale position**:
 A position received more than 30 seconds ago.
 
+## Trips
+
+**Trip**:
+One ride a rider requests, from a pickup point to a drop-off point in one city, priced with the city's current tariff at the time of the request.
+_Avoid_: Ride, booking, order
+
+**Pickup point**:
+The coordinates the rider sends for the start of a trip.
+_Avoid_: Origin, address
+
+**Drop-off point**:
+The coordinates the rider sends for the end of a trip.
+_Avoid_: Destination, address
+
+**Trip status**:
+The step a trip is in: requested, matched, en route, in progress, completed or cancelled.
+_Avoid_: Trip state, phase
+
+**Open trip**:
+A trip that is not completed or cancelled. A rider has one open trip at most.
+_Avoid_: Active trip
+
+**Estimate**:
+The fare given to the rider when they request a trip. It never changes after that.
+_Avoid_: Quote, price
+
+**Straight-line distance**:
+The great-circle distance between the pickup point and the drop-off point.
+_Avoid_: Haversine (as a domain term), as-the-crow-flies
+
 ## Audit
 
 **Admin action**:

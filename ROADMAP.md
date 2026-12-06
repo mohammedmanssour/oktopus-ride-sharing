@@ -209,12 +209,21 @@ The template supplies user registration and user login. This phase adds what the
   - The app computes the great-circle distance in metres with the haversine formula.
   - A first estimate from distance only: `estimate = max(base + perKm × metres ÷ 1000, minimum)`.
   - The rider views the estimate before the trip starts.
+  - The trip stores its tariff, its straight-line distance in metres, and its estimate.
+  - The rider views their trip. A driver views a requested trip on the driver app.
 - Rules:
-  - The app refuses a trip shorter than 100 metres or longer than 200 kilometres.
-  - Trips reads the city's current tariff.
+  - A rider requests a trip on the user app only. Every user is a rider.
+  - The app refuses a trip shorter than 100 metres or longer than 200 kilometres. The distance is rounded half-up to whole metres; 100 metres and 200,000 metres are accepted.
+  - Trips reads the city's current tariff. The city chooses the tariff only: the app does not check that the points are inside the city.
+  - A rider has one open trip at most. A partial unique index enforces it. Two parallel requests give one trip and one clear conflict error.
+  - Each product in the estimate is rounded half-up to whole minor units, as in step 11.
+  - The estimate never changes after the request.
   - Coordinates are validated: latitude from -90 to 90, longitude from -180 to 180.
-  - Haversine tests use pairs of points with a known distance.
-- Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused.
+  - Haversine uses the mean Earth radius, 6,371,000 metres. Haversine tests use pairs of points with a known distance, within 1 metre.
+  - The rider of a trip views it at any status. Any driver who passes `active-driver` views it while it is requested, without the rider's identity. Any other user gets "not found".
+  - A requested trip has no expiry. Step 15 decides open point 5.
+  - Nothing yet tells a driver that a trip is requested (open point 15).
+- Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused; two parallel requests from one rider leave one trip.
 
 #### Step 11: The road distance from a maps provider
 
@@ -287,6 +296,8 @@ The template supplies user registration and user login. This phase adds what the
   - A trip that is not in the state "requested" cannot be accepted.
   - The accept route uses `active-driver`.
   - Mark busy is a Drivers Action. Trips calls it directly.
+  - Decide open point 6: a user with both roles sees their own requested trip on the driver app (step 10).
+  - Decide open point 15 before this step.
 - Done when: an online driver accepts a requested trip; an offline driver is refused.
 
 #### Step 16: Exactly one winner
@@ -332,7 +343,7 @@ The template supplies user registration and user login. This phase adds what the
   - The rider views the position of the driver of their current trip, with the stale mark.
   - The rider views the vehicle plate of the driver of their current trip.
 - Rules:
-  - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist. Reason: the answer must not confirm that an id exists.
+  - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist, except that any driver can view a trip while it is requested (step 10). Reason: the answer must not confirm that an id exists.
   - A parallel cancel and pickup give one result, not both.
   - The rider sees the driver's position only while the trip is matched, en route, or in progress.
 - Done when: a cancel after pickup is refused; a third user cannot read the trip or the position.
@@ -547,7 +558,7 @@ The table gives the step for each feature. User registration and user login come
 | F42 | System releases the driver to online when the trip completes or is cancelled. | 17, 18 |
 | F43 | Rider can cancel a trip before pickup. | 18 |
 | F44 | Driver can cancel an accepted trip before pickup. | 18 |
-| F45 | Rider and driver can view a trip they are part of. | 18 |
+| F45 | Rider and driver can view a trip they are part of. Any driver can view a trip while it is requested. | 10, 18 |
 | F46 | Rider can list their trips, newest first, filtered by status, 20 per page. | 23 |
 | F47 | Driver can list their trips, newest first, filtered by status, 20 per page. | 23 |
 | F48 | System sends the rider a receipt email after a completed trip with the distance, the estimate, the final fare and the payment status. | 23 |
@@ -603,6 +614,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
+| 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). | 15 |
 
 ## 6. Out of scope
 
