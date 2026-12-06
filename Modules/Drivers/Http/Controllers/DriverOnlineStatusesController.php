@@ -5,9 +5,9 @@ namespace Modules\Drivers\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Modules\Drivers\Actions\GoOffline;
-use Modules\Drivers\Actions\GoOnline;
+use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Data\DriverStatusData;
+use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Transformers\DriverStatusTransformer;
 
 /**
@@ -18,12 +18,12 @@ class DriverOnlineStatusesController extends Controller
 {
     public function store(Request $request): JsonResponse
     {
-        return $this->respondWith(GoOnline::make()->handle($request->user()));
+        return $this->respondWith(ChangeDriverStatus::make()->handle($request->user(), DriverStatus::Online));
     }
 
     public function destroy(Request $request): JsonResponse
     {
-        return $this->respondWith(GoOffline::make()->handle($request->user()));
+        return $this->respondWith(ChangeDriverStatus::make()->handle($request->user(), DriverStatus::Offline));
     }
 
     private function respondWith(DriverStatusData $status): JsonResponse

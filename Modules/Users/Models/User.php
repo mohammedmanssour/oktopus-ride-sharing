@@ -13,6 +13,7 @@ use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
 use Modules\Audit\Contracts\Auditable;
 use Modules\Drivers\Concerns\HasDriverApplications;
+use Modules\Drivers\Concerns\HasDriverPositions;
 use Modules\Drivers\Concerns\HasDriverStatus;
 use Modules\Shared\Concerns\HasMorphNameHelper;
 use Modules\Shared\Concerns\Timezone\HasTimezone;
@@ -46,6 +47,7 @@ class User extends Authenticatable implements Auditable
      */
     use HasApiTokens,
         HasDriverApplications,
+        HasDriverPositions,
         HasDriverStatus,
         HasFactory,
         HasMorphNameHelper,

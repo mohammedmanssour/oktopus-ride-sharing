@@ -39,7 +39,7 @@ class ApproveDriverApplication
      */
     private function ensureLicenceIsValid(DriverApplication $application): void
     {
-        if ($application->licence_expires_at->lt(today())) {
+        if ($application->isLicenceExpired()) {
             throw new LicenceExpiredException;
         }
     }

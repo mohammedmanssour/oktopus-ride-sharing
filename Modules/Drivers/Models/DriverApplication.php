@@ -105,6 +105,14 @@ class DriverApplication extends Model implements Auditable
     }
 
     /**
+     * Expired when the licence ended before today (app time zone): a licence is valid through its last day.
+     */
+    public function isLicenceExpired(): bool
+    {
+        return $this->licence_expires_at->lt(today());
+    }
+
+    /**
      * Save the approved status. The approved application is the driver profile.
      */
     public function approve(): void

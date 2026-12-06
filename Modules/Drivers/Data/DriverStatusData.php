@@ -19,7 +19,7 @@ class DriverStatusData
 
     public ?CarbonInterface $since;
 
-    public static function fromLatestChange(?DriverStatusChange $latest): static
+    public static function fromModel(?DriverStatusChange $latest): static
     {
         return static::fromArray([
             'status' => $latest?->status ?? DriverStatus::Offline,

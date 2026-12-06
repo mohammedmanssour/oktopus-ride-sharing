@@ -23,7 +23,7 @@ class EnsureActiveDriver
             throw new NoDriverProfileException;
         }
 
-        if ($profile->licence_expires_at->lt(today())) {
+        if ($profile->isLicenceExpired()) {
             throw new DriverLicenceExpiredException;
         }
 

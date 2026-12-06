@@ -61,7 +61,7 @@ class DriverPosition extends Model
     }
 
     /**
-     * Stale when it arrived more than 30 seconds before now, read from the clock.
+     * Stale when it arrived more than StaleAfterSeconds before now, read from the clock.
      */
     public function isStale(): bool
     {

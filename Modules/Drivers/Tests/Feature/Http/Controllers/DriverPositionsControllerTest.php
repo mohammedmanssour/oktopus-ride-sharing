@@ -10,9 +10,9 @@ use Modules\Drivers\Exceptions\NoDriverProfileException;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Drivers\Models\DriverPosition;
 use Modules\Drivers\Models\DriverStatusChange;
+use Modules\Drivers\Tests\Support\CreatesActiveDrivers;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
-use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -20,7 +20,8 @@ use Tests\TestCase;
 
 class DriverPositionsControllerTest extends TestCase
 {
-    use CreatesUsersWithRoles,
+    use CreatesActiveDrivers,
+        CreatesUsersWithRoles,
         RefreshDatabase;
 
     protected function setUp(): void
@@ -272,16 +273,5 @@ class DriverPositionsControllerTest extends TestCase
     public function a_guest_is_unauthenticated(string $method, string $route): void
     {
         $this->{$method}(route($route), ['latitude' => 25.2048, 'longitude' => 55.2708])->assertUnauthorized();
-    }
-
-    /**
-     * A user with the driver role and a driver profile valid today.
-     */
-    private function driver(): User
-    {
-        $driver = $this->userWithRole(Role::Driver);
-        DriverApplication::factory()->for($driver)->approved()->create();
-
-        return $driver;
     }
 }

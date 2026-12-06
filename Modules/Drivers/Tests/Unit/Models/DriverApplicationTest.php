@@ -4,6 +4,7 @@ namespace Modules\Drivers\Tests\Unit\Models;
 
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Modules\Drivers\Enums\DriverApplicationStatus;
 use Modules\Drivers\Exceptions\ApplicationNotPendingException;
 use Modules\Drivers\Exceptions\OwnApplicationException;
@@ -87,5 +88,17 @@ class DriverApplicationTest extends TestCase
         $application->refresh();
         $this->assertSame(DriverApplicationStatus::Rejected, $application->status);
         $this->assertSame('The image is blurred.', $application->rejection_reason);
+    }
+
+    #[Test]
+    #[TestWith(['2027-03-09', true])]
+    #[TestWith(['2027-03-10', false])]
+    #[TestWith(['2027-03-11', false])]
+    public function the_licence_is_expired_only_when_it_ended_before_today(string $expiresAt, bool $expired): void
+    {
+        Carbon::setTestNow('2027-03-10 23:59:00');
+        $application = DriverApplication::factory()->make(['licence_expires_at' => $expiresAt]);
+
+        $this->assertSame($expired, $application->isLicenceExpired());
     }
 }

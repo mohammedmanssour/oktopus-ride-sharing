@@ -6,11 +6,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
-use Modules\Drivers\Models\DriverApplication;
 use Modules\Drivers\Models\DriverStatusChange;
+use Modules\Drivers\Tests\Support\CreatesActiveDrivers;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
-use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -18,7 +17,8 @@ use Tests\TestCase;
 
 class DriverOnlineStatusesControllerTest extends TestCase
 {
-    use CreatesUsersWithRoles,
+    use CreatesActiveDrivers,
+        CreatesUsersWithRoles,
         RefreshDatabase;
 
     protected function setUp(): void
@@ -137,16 +137,5 @@ class DriverOnlineStatusesControllerTest extends TestCase
             ->assertForbidden();
 
         $this->assertSame(0, DriverStatusChange::query()->count());
-    }
-
-    /**
-     * A user with the driver role and a driver profile valid today.
-     */
-    private function driver(): User
-    {
-        $driver = $this->userWithRole(Role::Driver);
-        DriverApplication::factory()->for($driver)->approved()->create();
-
-        return $driver;
     }
 }
