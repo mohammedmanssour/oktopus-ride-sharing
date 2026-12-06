@@ -137,7 +137,7 @@ The message that tells a nearby driver about a requested trip. It gives the driv
 _Avoid_: Trip offer, dispatch, alert
 
 **Match**:
-A driver accepts a requested trip. The trip becomes matched and stores the driver. Any online driver can make the match, not only a nearby driver.
+A driver accepts a requested trip. The trip becomes matched and stores the driver. Any online driver can make the match, not only a nearby driver. When several drivers accept at once, exactly one wins; the others find the trip no longer available and stay online.
 _Avoid_: Assignment, dispatch, booking
 
 **Estimate**:
