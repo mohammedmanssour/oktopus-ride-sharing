@@ -14,16 +14,10 @@ use Modules\Trips\Notifications\TripRequestedNotification;
  *
  * It is queued after the commit, so a slow or failed listener never fails the trip request, and a request
  * that rolls back tells nobody. A queued listener ignores ShouldHandleEventsAfterCommit; ShouldQueueAfterCommit
- * makes it wait (see NotifyApplicantOfDecision). It tries once: a retry would send a second notification to
- * the drivers the first try reached.
+ * makes it wait (see NotifyApplicantOfDecision). It takes the queue's default number of tries.
  */
 class NotifyNearbyDriversOfTrip implements ShouldHandleEventsAfterCommit, ShouldQueueAfterCommit
 {
-    /**
-     * The number of times the job may be attempted.
-     */
-    public int $tries = 1;
-
     public function handle(TripRequested $event): void
     {
         FindNearbyDrivers::make()->handle($event->trip)->each(

@@ -115,7 +115,7 @@ class DriverApplication extends Model implements Auditable
      * @param  Builder<self>  $query
      */
     #[Scope]
-    protected function whereHasValidLicense(Builder $query): void
+    protected function whereHasValidLicence(Builder $query): void
     {
         $query->where('licence_expires_at', '>=', today()->toDateString());
     }

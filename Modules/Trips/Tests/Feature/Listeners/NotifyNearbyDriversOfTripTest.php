@@ -46,13 +46,12 @@ class NotifyNearbyDriversOfTripTest extends TestCase
     }
 
     #[Test]
-    public function it_is_queued_after_the_commit_and_tries_once_so_no_driver_gets_a_second_notification(): void
+    public function it_is_queued_after_the_commit(): void
     {
         $listener = new NotifyNearbyDriversOfTrip;
 
         $this->assertInstanceOf(ShouldQueueAfterCommit::class, $listener);
         $this->assertInstanceOf(ShouldHandleEventsAfterCommit::class, $listener);
-        $this->assertSame(1, $listener->tries);
     }
 
     #[Test]

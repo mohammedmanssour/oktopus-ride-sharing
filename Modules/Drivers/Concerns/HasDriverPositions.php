@@ -40,7 +40,7 @@ trait HasDriverPositions
      * @param  Builder<static>  $query
      */
     #[Scope]
-    protected function withDistanceMetersToPoint(Builder $query, Point $point): void
+    protected function withDistanceMetresToPoint(Builder $query, Point $point): void
     {
         $query->addSelect(['distance_metres' => DriverPosition::query()
             ->selectDistanceMetresTo($point)

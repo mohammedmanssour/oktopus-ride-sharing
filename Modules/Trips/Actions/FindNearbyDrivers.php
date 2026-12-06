@@ -32,10 +32,10 @@ class FindNearbyDrivers
         $radiusMetres = config('trips.matching.radius_metres');
 
         return User::query()
-            ->withDistanceMetersToPoint($trip->pickup)
+            ->withDistanceMetresToPoint($trip->pickup)
             ->whereHas('driverStatusChanges', fn (Builder $status) => $status->newest()->status(DriverStatus::Online))
             ->whereHas('driverPositions', fn (Builder $position) => $position->newest()->recent()->withinMetresOf($trip->pickup, $radiusMetres))
-            ->whereHas('driverProfile', fn (Builder $profile) => $profile->whereHasValidLicense())
+            ->whereHas('driverProfile', fn (Builder $profile) => $profile->whereHasValidLicence())
             ->whereDoesntHave('trips', fn (Builder $trips) => $trips->open())
             ->where('users.id', '!=', $trip->rider_id)
             ->get()
