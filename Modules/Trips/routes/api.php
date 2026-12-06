@@ -7,4 +7,5 @@ use Modules\Trips\Http\Controllers\TripsController;
  */
 Route::middleware('user-app')->group(function () {
     Route::post('trips', [TripsController::class, 'store'])->name('trips.store');
+    Route::get('trips/{trip}', [TripsController::class, 'show'])->whereNumber('trip')->name('trips.show');
 });

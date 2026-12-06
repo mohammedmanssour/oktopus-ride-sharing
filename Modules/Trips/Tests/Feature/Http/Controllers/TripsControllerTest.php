@@ -161,6 +161,91 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
+    #[Test]
+    public function the_rider_views_their_trip_with_the_same_answer_as_the_request(): void
+    {
+        $token = $this->tokenFor(User::factory()->create(), Channel::UserApp);
+        $requested = $this->withToken($token)
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertCreated()
+            ->json();
+
+        $this->withToken($token)
+            ->getJson(route('trips.show', $requested['data']['id']))
+            ->assertOk()
+            ->assertExactJson($requested);
+    }
+
+    #[Test]
+    #[TestWith(['requested'])]
+    #[TestWith(['matched'])]
+    #[TestWith(['enRoute'])]
+    #[TestWith(['inProgress'])]
+    #[TestWith(['completed'])]
+    #[TestWith(['cancelled'])]
+    public function the_rider_views_their_trip_at_every_status(string $state): void
+    {
+        $rider = User::factory()->create();
+        $trip = Trip::factory()->for($rider, 'rider')->{$state}()->create();
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.id', $trip->id)
+            ->assertJsonPath('data.status', $trip->status->value)
+            ->assertJsonPath('data.estimate.raw', $trip->estimate->getAmount())
+            ->assertJsonMissingPath('data.rider');
+    }
+
+    /**
+     * The answer names only the requested id, so it does not tell whether the trip exists.
+     */
+    #[Test]
+    public function another_users_trip_and_a_missing_trip_give_the_same_not_found(): void
+    {
+        config(['app.debug' => false]);
+        $othersTrip = Trip::factory()->create();
+        $missingId = $othersTrip->id + 1;
+        $token = $this->tokenFor(User::factory()->create(), Channel::UserApp);
+
+        $this->withToken($token)
+            ->getJson(route('trips.show', $othersTrip))
+            ->assertNotFound()
+            ->assertExactJson(['message' => 'No query results for model ['.Trip::class."] {$othersTrip->id}"]);
+
+        $this->withToken($token)
+            ->getJson(route('trips.show', $missingId))
+            ->assertNotFound()
+            ->assertExactJson(['message' => 'No query results for model ['.Trip::class."] {$missingId}"]);
+    }
+
+    #[Test]
+    public function a_trip_id_that_is_not_a_number_gives_not_found(): void
+    {
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->getJson(route('trips.show', 'abc'))
+            ->assertNotFound();
+    }
+
+    #[Test]
+    public function a_guest_viewing_a_trip_is_unauthenticated(): void
+    {
+        $this->getJson(route('trips.show', Trip::factory()->create()))->assertUnauthorized();
+    }
+
+    #[Test]
+    #[TestWith([Channel::DriverApp, Role::Driver])]
+    #[TestWith([Channel::AdminPanel, Role::Admin])]
+    public function a_driver_app_or_admin_panel_token_viewing_their_own_trip_is_forbidden(Channel $channel, Role $role): void
+    {
+        $user = $this->userWithRole($role);
+        $trip = Trip::factory()->for($user, 'rider')->create();
+
+        $this->withToken($this->tokenFor($user, $channel))
+            ->getJson(route('trips.show', $trip))
+            ->assertForbidden();
+    }
+
     /**
      * A trip along the meridian from (0, 0).
      *

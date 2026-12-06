@@ -3,6 +3,7 @@
 namespace Modules\Trips\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Modules\Trips\Actions\RequestTrip;
 use Modules\Trips\Http\Requests\StoreTripRequest;
@@ -21,5 +22,18 @@ class TripsController extends Controller
             ->item($trip)
             ->transformWith(Trip::transformer())
             ->respond(201);
+    }
+
+    /**
+     * The rider views their own trip at any status. Another user's trip and a missing trip give the same 404.
+     */
+    public function show(Request $request, int $tripId): JsonResponse
+    {
+        $trip = $request->user()->trips()->findOrFail($tripId);
+
+        return fractal()
+            ->item($trip)
+            ->transformWith(Trip::transformer())
+            ->respond();
     }
 }
