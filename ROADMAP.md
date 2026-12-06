@@ -271,12 +271,18 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Trips. Feature: F31.
 - Depends on: 12.
 - Build:
-  - A cache for a journey, for 5 minutes, keyed by the pickup and the drop-off.
+  - A cache for a journey, keyed by the maps provider, the pickup and the drop-off, for 5 minutes (`trips.maps.cache_seconds`, 300; 0 turns the cache off).
 - Rules:
-  - Decided: the key rounds each coordinate to 4 decimals, about 11 metres.
-  - The app does not cache a fallback result.
-  - A cache failure does not fail the request. The app calls the provider.
-- Done when: 30 requests for the same estimate make 1 provider call.
+  - Decided: the key rounds each coordinate half-up to 4 decimals, about 11 metres. `-0.0000` is written as `0.0000`.
+  - The key is ordered: pickup to drop-off and drop-off to pickup are two journeys.
+  - The key holds the provider name, so a change of provider never serves the old provider's journey.
+  - On a miss, the app calls the provider with the rider's exact points.
+  - The app caches only a journey from the provider. It does not cache a fallback or a "no road" answer.
+  - The cache uses the app's default store.
+  - A cache failure does not fail the request. The app calls the provider and logs a warning with the operation and the error class, with no coordinates.
+  - Requests made at the same moment with an empty cache can each call the provider. There is no lock.
+  - The trip does not record whether its journey came from the cache.
+- Done when: 30 trip requests with the same pickup and drop-off, made one after the other, make 1 provider call; a fallback is not cached; a cache failure still gives a trip.
 
 ---
 
