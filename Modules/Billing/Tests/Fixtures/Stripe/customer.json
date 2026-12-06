@@ -1,0 +1,27 @@
+{
+  "id": "cus_RxTestRider0001",
+  "object": "customer",
+  "address": null,
+  "balance": 0,
+  "created": 1796558400,
+  "currency": null,
+  "default_source": null,
+  "delinquent": false,
+  "description": null,
+  "email": "rider@example.com",
+  "invoice_prefix": "A1B2C3D4",
+  "invoice_settings": {
+    "custom_fields": null,
+    "default_payment_method": null,
+    "footer": null,
+    "rendering_options": null
+  },
+  "livemode": false,
+  "metadata": {},
+  "name": "Test Rider",
+  "phone": null,
+  "preferred_locales": [],
+  "shipping": null,
+  "tax_exempt": "none",
+  "test_clock": null
+}

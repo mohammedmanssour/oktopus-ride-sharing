@@ -6,6 +6,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Billing\Actions\CheckRiderMayRequestTrip;
 use Modules\Cities\Models\City;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\TripRequestData;
@@ -13,6 +14,7 @@ use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
+use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Support\Distance;
@@ -26,8 +28,9 @@ use Throwable;
  * predicted duration, and its estimate is approximate. The fallback is logged with its reason. "No road
  * joins the points" is an answer, not a failure: it refuses the trip.
  *
- * An open trip is refused before the maps provider call. The distance limits apply to the distance in use:
- * the road distance, or the straight-line distance during the fallback.
+ * An open trip, then a rider Billing does not allow (no default payment method), is refused before the maps
+ * provider call, so a refused request costs no call. The distance limits apply to the distance in use: the
+ * road distance, or the straight-line distance during the fallback.
  *
  * The open-trip check in code gives the clear error first. Two requests at once can both pass it, so the
  * partial unique index has the last word, and its violation becomes the same error.
@@ -42,12 +45,17 @@ class RequestTrip
     /**
      * @throws TripDistanceOutOfRangeException
      * @throws OpenTripExistsException
+     * @throws PaymentMethodRequiredException
      * @throws NoRoadJourneyException
      */
     public function handle(User $rider, TripRequestData $data): Trip
     {
         if ($rider->hasOpenTrip()) {
             throw new OpenTripExistsException;
+        }
+
+        if (! CheckRiderMayRequestTrip::make()->handle($rider)) {
+            throw new PaymentMethodRequiredException;
         }
 
         try {

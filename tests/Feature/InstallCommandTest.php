@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -30,5 +31,17 @@ class InstallCommandTest extends TestCase
         $this->artisan('app:install')->assertSuccessful();
 
         $this->assertSame(3, DB::table('roles')->count());
+    }
+
+    #[Test]
+    public function it_tells_the_operator_which_stripe_webhook_url_and_events_to_enable(): void
+    {
+        $this->assertSame(0, Artisan::call('app:install'));
+
+        $output = Artisan::output();
+        $this->assertStringContainsString(route('cashier.webhook'), $output);
+        $this->assertStringContainsString('payment_method.attached', $output);
+        $this->assertStringContainsString('payment_method.detached', $output);
+        $this->assertStringContainsString('STRIPE_WEBHOOK_SECRET', $output);
     }
 }

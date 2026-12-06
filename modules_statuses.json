@@ -4,5 +4,6 @@
     "Cities": true,
     "Audit": true,
     "Drivers": true,
-    "Trips": true
+    "Trips": true,
+    "Billing": true
 }

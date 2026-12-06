@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Mockery;
+use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Enums\TripStatus;
@@ -28,7 +29,8 @@ use Tests\TestCase;
 
 class TripsControllerTest extends TestCase
 {
-    use CreatesUsersWithRoles,
+    use CreatesRidersWithPaymentMethods,
+        CreatesUsersWithRoles,
         FakesMapsProvider,
         RefreshDatabase,
         StartsNextRequest;
@@ -46,7 +48,7 @@ class TripsControllerTest extends TestCase
     #[Test]
     public function a_rider_requests_a_trip_and_gets_it_with_its_journey_and_its_estimate(): void
     {
-        $rider = User::factory()->create();
+        $rider = $this->riderWithPaymentMethod();
         $city = City::factory()->create(['name' => 'Dubai']);
         Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
         $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
@@ -90,7 +92,7 @@ class TripsControllerTest extends TestCase
     {
         $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 0, minimumFare: 1000)->current()->create()->city;
         $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
-        $answer = $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $answer = $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated()
             ->json();
@@ -109,7 +111,7 @@ class TripsControllerTest extends TestCase
     {
         $this->fakeMapsProvider()->returns(metres: 50, seconds: 20);
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.00045))
             ->assertUnprocessable()
             ->assertJsonPath('message', (new TripDistanceOutOfRangeException)->getMessage());
@@ -129,7 +131,7 @@ class TripsControllerTest extends TestCase
         Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
         $this->fakeMapsProvider()->{$failure}();
 
-        $response = $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $response = $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated();
 
@@ -165,9 +167,9 @@ class TripsControllerTest extends TestCase
         Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
         $maps = $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
 
-        foreach (User::factory()->count(30)->create() as $rider) {
+        foreach (range(1, 30) as $request) {
             $this->startNextRequest();
-            $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
                 ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
                 ->assertCreated();
         }
@@ -188,14 +190,14 @@ class TripsControllerTest extends TestCase
         Tariff::factory()->for($city)->current()->create();
         $maps = $this->fakeMapsProvider()->fails();
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated()
             ->assertJsonPath('data.estimate_is_approximate', true);
 
         $maps->returns(metres: 12_345, seconds: 900);
         $this->startNextRequest();
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated()
             ->assertJsonPath('data.estimate_is_approximate', false)
@@ -216,7 +218,7 @@ class TripsControllerTest extends TestCase
         Tariff::factory()->for($city)->current()->create();
         $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertCreated()
             ->assertJsonPath('data.estimate_is_approximate', false)
@@ -230,7 +232,7 @@ class TripsControllerTest extends TestCase
     {
         $this->fakeMapsProvider()->findsNoRoad();
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
             ->assertUnprocessable()
             ->assertJsonPath('message', (new NoRoadJourneyException)->getMessage());
@@ -238,6 +240,23 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
+    #[Test]
+    public function a_rider_without_a_payment_method_gets_422_and_the_maps_provider_is_not_called(): void
+    {
+        $maps = $this->fakeMapsProvider();
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Add a payment method before you request a trip.');
+
+        $maps->assertCalledTimes(0);
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    /**
+     * The rider has no payment method either: the open trip is checked first.
+     */
     #[Test]
     public function a_rider_with_an_open_trip_gets_a_conflict_and_no_row_is_written(): void
     {
@@ -258,7 +277,7 @@ class TripsControllerTest extends TestCase
         $city = City::factory()->create();
         City::query()->whereKey($city->id)->update(['current_tariff_id' => null]);
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
             ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
             ->assertNotFound();
 
@@ -300,7 +319,7 @@ class TripsControllerTest extends TestCase
     #[Test]
     public function the_rider_views_their_trip_with_the_same_answer_as_the_request(): void
     {
-        $token = $this->tokenFor(User::factory()->create(), Channel::UserApp);
+        $token = $this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp);
         $requested = $this->withToken($token)
             ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
             ->assertCreated()

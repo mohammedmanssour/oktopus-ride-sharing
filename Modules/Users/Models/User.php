@@ -12,6 +12,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
 use Modules\Audit\Contracts\Auditable;
+use Modules\Billing\Concerns\HasBillingProfiles;
 use Modules\Drivers\Concerns\HasDriverApplications;
 use Modules\Drivers\Concerns\HasDriverPositions;
 use Modules\Drivers\Concerns\HasDriverStatus;
@@ -47,6 +48,7 @@ class User extends Authenticatable implements Auditable
      * @use HasFactory<UserFactory>
      */
     use HasApiTokens,
+        HasBillingProfiles,
         HasDriverApplications,
         HasDriverPositions,
         HasDriverStatus,

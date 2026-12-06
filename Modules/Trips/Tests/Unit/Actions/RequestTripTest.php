@@ -5,6 +5,7 @@ namespace Modules\Trips\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Actions\RequestTrip;
@@ -16,7 +17,6 @@ use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Support\Distance;
 use Modules\Trips\Tests\Support\FakesMapsProvider;
-use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -25,7 +25,8 @@ use Throwable;
 
 class RequestTripTest extends TestCase
 {
-    use FakesMapsProvider,
+    use CreatesRidersWithPaymentMethods,
+        FakesMapsProvider,
         RefreshDatabase;
 
     /**
@@ -34,7 +35,7 @@ class RequestTripTest extends TestCase
     #[Test]
     public function it_stores_one_requested_trip_priced_from_its_journey_with_the_citys_current_tariff(): void
     {
-        $rider = User::factory()->create();
+        $rider = $this->riderWithPaymentMethod();
         $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create()->city;
         $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
 
@@ -64,7 +65,7 @@ class RequestTripTest extends TestCase
     {
         $this->fakeMapsProvider()->returns(metres: $metres, seconds: 60);
 
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 100));
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 100));
 
         $this->assertSame($metres, $trip->refresh()->distance_metres);
     }
@@ -79,7 +80,7 @@ class RequestTripTest extends TestCase
 
         $this->assertRefused(
             TripDistanceOutOfRangeException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 100)),
+            fn () => RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 100)),
         );
 
         $this->assertSame(0, Trip::query()->count());
@@ -90,7 +91,7 @@ class RequestTripTest extends TestCase
     {
         $this->fakeMapsProvider()->returns(metres: 100, seconds: 30);
 
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 50));
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 50));
 
         $this->assertSame(100, $trip->refresh()->distance_metres);
     }
@@ -106,7 +107,7 @@ class RequestTripTest extends TestCase
         $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create()->city;
         $this->fakeMapsProvider()->{$failure}();
 
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest($city, metres: 12_345));
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest($city, metres: 12_345));
 
         $this->assertModelIs($trip, Trip::query()->sole());
         $trip->refresh();
@@ -124,7 +125,7 @@ class RequestTripTest extends TestCase
     {
         $this->fakeMapsProvider()->fails();
 
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres));
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), $metres));
 
         $this->assertSame($metres, $trip->refresh()->distance_metres);
     }
@@ -138,7 +139,7 @@ class RequestTripTest extends TestCase
 
         $this->assertRefused(
             TripDistanceOutOfRangeException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres)),
+            fn () => RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), $metres)),
         );
 
         $this->assertSame(0, Trip::query()->count());
@@ -150,7 +151,7 @@ class RequestTripTest extends TestCase
         Log::spy();
         $this->fakeMapsProvider()->timesOut();
 
-        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+        RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 1_000));
 
         Log::shouldHaveReceived('warning')->once()->with('The maps provider gave no journey; the trip estimate is approximate.', [
             'provider' => 'fake',
@@ -167,7 +168,7 @@ class RequestTripTest extends TestCase
         Log::spy();
         $this->fakeMapsProvider()->returns(metres: 1_300, seconds: 156);
 
-        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+        RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 1_000));
 
         Log::shouldNotHaveReceived('warning');
     }
@@ -180,7 +181,7 @@ class RequestTripTest extends TestCase
 
         $this->assertRefused(
             NoRoadJourneyException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
+            fn () => RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 1_000)),
         );
 
         $this->assertSame(0, Trip::query()->count());
@@ -192,7 +193,7 @@ class RequestTripTest extends TestCase
     {
         $dubai = City::factory()->create(['name' => 'Dubai']);
 
-        $trip = RequestTrip::make()->handle(User::factory()->create(), TripRequestData::fromArray([
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), TripRequestData::fromArray([
             'city_id' => $dubai->id,
             'pickup' => ['latitude' => 51.5074, 'longitude' => -0.1278],
             'dropoff' => ['latitude' => 51.5155, 'longitude' => -0.0922],
@@ -206,7 +207,7 @@ class RequestTripTest extends TestCase
     {
         $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 0, minimumFare: 1000)->current()->create()->city;
         $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
-        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest($city, metres: 12_345));
+        $trip = RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest($city, metres: 12_345));
         $pricedWith = $city->current_tariff_id;
 
         Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, perMinuteFare: 0, minimumFare: 2000)->current()->create();
@@ -224,7 +225,7 @@ class RequestTripTest extends TestCase
     #[TestWith(['inProgress'])]
     public function a_rider_with_an_open_trip_is_refused_without_calling_the_maps_provider_and_no_row_is_written(string $state): void
     {
-        $rider = User::factory()->create();
+        $rider = $this->riderWithPaymentMethod();
         $open = Trip::factory()->for($rider, 'rider')->{$state}()->create();
         $maps = $this->fakeMapsProvider();
 
@@ -242,7 +243,7 @@ class RequestTripTest extends TestCase
     #[TestWith(['cancelled'])]
     public function a_rider_whose_only_trip_is_closed_requests_again(string $state): void
     {
-        $rider = User::factory()->create();
+        $rider = $this->riderWithPaymentMethod();
         Trip::factory()->for($rider, 'rider')->{$state}()->create();
 
         $trip = RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000));
@@ -256,7 +257,7 @@ class RequestTripTest extends TestCase
     {
         Trip::factory()->create();
 
-        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+        RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 1_000));
 
         $this->assertSame(2, Trip::query()->count());
     }
@@ -264,7 +265,7 @@ class RequestTripTest extends TestCase
     #[Test]
     public function when_an_open_trip_of_the_same_rider_appears_after_the_check_the_index_gives_the_same_refusal(): void
     {
-        $rider = User::factory()->create();
+        $rider = $this->riderWithPaymentMethod();
         $competitor = Trip::factory()->for($rider, 'rider')->make()->getAttributes();
         $this->insertAfterTheCheck($competitor);
 
@@ -284,7 +285,7 @@ class RequestTripTest extends TestCase
 
         $this->assertRefused(
             RuntimeException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
+            fn () => RequestTrip::make()->handle($this->riderWithPaymentMethod(), $this->tripRequest(City::factory()->create(), 1_000)),
         );
     }
 

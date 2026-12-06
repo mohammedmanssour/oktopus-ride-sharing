@@ -1,0 +1,67 @@
+{
+  "id": "evt_1QxTestDetached",
+  "object": "event",
+  "api_version": "2025-06-30.basil",
+  "created": 1796558460,
+  "data": {
+    "object": {
+      "id": "pm_1QxTestCardMastercard",
+      "object": "payment_method",
+      "allow_redisplay": "unspecified",
+      "billing_details": {
+        "address": {
+          "city": null,
+          "country": null,
+          "line1": null,
+          "line2": null,
+          "postal_code": null,
+          "state": null
+        },
+        "email": null,
+        "name": null,
+        "phone": null
+      },
+      "card": {
+        "brand": "mastercard",
+        "checks": {
+          "address_line1_check": null,
+          "address_postal_code_check": null,
+          "cvc_check": "pass"
+        },
+        "country": "AE",
+        "display_brand": "mastercard",
+        "exp_month": 8,
+        "exp_year": 2029,
+        "fingerprint": "Xt5EWLLDS7FJjR1c",
+        "funding": "credit",
+        "generated_from": null,
+        "last4": "0005",
+        "networks": {
+          "available": [
+            "mastercard"
+          ],
+          "preferred": null
+        },
+        "three_d_secure_usage": {
+          "supported": true
+        },
+        "wallet": null
+      },
+      "created": 1796558400,
+      "customer": null,
+      "livemode": false,
+      "metadata": {},
+      "type": "card"
+    },
+    "previous_attributes": {
+      "customer": "cus_RxTestRider0001"
+    }
+  },
+  "livemode": false,
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "payment_method.detached"
+}
