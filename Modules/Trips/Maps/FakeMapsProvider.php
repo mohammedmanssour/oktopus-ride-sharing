@@ -80,6 +80,11 @@ class FakeMapsProvider implements MapsProvider
         Assert::assertSame(0, $this->calls, "The maps provider was called {$this->calls} times.");
     }
 
+    public function assertCalledTimes(int $times): void
+    {
+        Assert::assertSame($times, $this->calls, "The maps provider was called {$this->calls} times, not {$times}.");
+    }
+
     private function journeyFromTheStraightLine(Point $pickup, Point $dropoff): JourneyData
     {
         $metres = (int) round(Distance::straightLineMetres($pickup, $dropoff) * self::RoadFactor, mode: PHP_ROUND_HALF_UP);

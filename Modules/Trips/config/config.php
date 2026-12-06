@@ -18,5 +18,11 @@ return [
          * back to the straight-line distance.
          */
         'retries' => (int) env('MAPS_RETRIES', 1),
+
+        /*
+         * Seconds a journey stays in the cache, keyed by the provider, the pickup and the drop-off. 0 turns the
+         * cache off. The cache uses the default cache store.
+         */
+        'cache_seconds' => (int) env('MAPS_CACHE_SECONDS', 300),
     ],
 ];

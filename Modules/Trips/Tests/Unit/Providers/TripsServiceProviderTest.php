@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
+use Modules\Trips\Maps\CachedMapsProvider;
 use Modules\Trips\Maps\FakeMapsProvider;
 use Modules\Trips\Maps\GoogleMapsProvider;
 use Modules\Trips\Maps\OsrmMapsProvider;
@@ -19,9 +20,12 @@ use Tests\TestCase;
 class TripsServiceProviderTest extends TestCase
 {
     #[Test]
-    public function tests_use_the_fake_maps_provider(): void
+    public function tests_use_the_fake_maps_provider_behind_the_journey_cache(): void
     {
-        $this->assertInstanceOf(FakeMapsProvider::class, $this->app->make(MapsProvider::class));
+        $maps = $this->app->make(MapsProvider::class);
+
+        $this->assertInstanceOf(CachedMapsProvider::class, $maps);
+        $this->assertInstanceOf(FakeMapsProvider::class, $maps->provider);
     }
 
     #[Test]
@@ -52,7 +56,37 @@ class TripsServiceProviderTest extends TestCase
     {
         config(['trips.maps.provider' => $provider, 'services.osrm.base_url' => 'https://osrm.test']);
 
-        $this->assertInstanceOf($adapter, $this->app->make(MapsProvider::class));
+        $maps = $this->app->make(MapsProvider::class);
+
+        $this->assertInstanceOf(CachedMapsProvider::class, $maps);
+        $this->assertInstanceOf($adapter, $maps->provider);
+    }
+
+    #[Test]
+    public function the_journey_cache_keeps_a_journey_for_300_seconds_by_default(): void
+    {
+        $config = require module_path('Trips', 'config/config.php');
+
+        $this->assertSame(300, $config['maps']['cache_seconds']);
+    }
+
+    #[Test]
+    public function the_journey_cache_uses_the_configured_lifetime(): void
+    {
+        $fake = $this->app->instance(FakeMapsProvider::class, new FakeMapsProvider);
+        $pickup = Point::fromArray(['latitude' => 25.2048, 'longitude' => 55.2708]);
+        $dropoff = Point::fromArray(['latitude' => 25.2144, 'longitude' => 55.2796]);
+
+        config(['trips.maps.cache_seconds' => 60]);
+        $this->app->make(MapsProvider::class)->journey($pickup, $dropoff);
+        $this->travel(59)->seconds();
+        $this->app->make(MapsProvider::class)->journey($pickup, $dropoff);
+        $fake->assertCalledTimes(1);
+
+        config(['trips.maps.cache_seconds' => 0]);
+        $this->app->make(MapsProvider::class)->journey($pickup, $dropoff);
+        $this->app->make(MapsProvider::class)->journey($pickup, $dropoff);
+        $fake->assertCalledTimes(3);
     }
 
     #[Test]

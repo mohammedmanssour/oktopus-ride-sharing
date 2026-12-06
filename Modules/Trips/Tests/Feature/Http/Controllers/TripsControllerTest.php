@@ -2,9 +2,12 @@
 
 namespace Modules\Trips\Tests\Feature\Http\Controllers;
 
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use Mockery;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Enums\TripStatus;
@@ -17,15 +20,18 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
+use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Tests\TestCase;
 
 class TripsControllerTest extends TestCase
 {
     use CreatesUsersWithRoles,
         FakesMapsProvider,
-        RefreshDatabase;
+        RefreshDatabase,
+        StartsNextRequest;
 
     protected function setUp(): void
     {
@@ -150,6 +156,73 @@ class TripsControllerTest extends TestCase
         $this->assertNull($trip->predicted_seconds);
         $this->assertSame('2969', $trip->estimate->getAmount());
         $this->assertTrue($trip->estimate_is_approximate);
+    }
+
+    #[Test]
+    public function thirty_trip_requests_with_the_same_points_make_one_maps_provider_call(): void
+    {
+        $city = City::factory()->create();
+        Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
+        $maps = $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
+
+        foreach (User::factory()->count(30)->create() as $rider) {
+            $this->startNextRequest();
+            $this->withToken($this->tokenFor($rider, Channel::UserApp))
+                ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+                ->assertCreated();
+        }
+
+        $maps->assertCalledTimes(1);
+        $this->assertSame(30, Trip::query()->where([
+            'distance_metres' => 12_345,
+            'predicted_seconds' => 900,
+            'estimate' => 3_719,
+            'estimate_is_approximate' => false,
+        ])->count());
+    }
+
+    #[Test]
+    public function after_a_fallback_the_next_request_with_the_same_points_gets_an_exact_estimate(): void
+    {
+        $city = City::factory()->create();
+        Tariff::factory()->for($city)->current()->create();
+        $maps = $this->fakeMapsProvider()->fails();
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+            ->assertCreated()
+            ->assertJsonPath('data.estimate_is_approximate', true);
+
+        $maps->returns(metres: 12_345, seconds: 900);
+        $this->startNextRequest();
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+            ->assertCreated()
+            ->assertJsonPath('data.estimate_is_approximate', false)
+            ->assertJsonPath('data.distance_metres', 12_345);
+
+        $maps->assertCalledTimes(2);
+    }
+
+    #[Test]
+    public function a_cache_that_fails_still_gives_the_rider_a_trip_with_an_exact_estimate(): void
+    {
+        Log::spy();
+        $cache = Mockery::mock(Repository::class);
+        $cache->allows('get')->andThrow(new RuntimeException('Connection refused'));
+        $cache->allows('put')->andThrow(new RuntimeException('Connection refused'));
+        $this->app->instance(Repository::class, $cache);
+        $city = City::factory()->create();
+        Tariff::factory()->for($city)->current()->create();
+        $this->fakeMapsProvider()->returns(metres: 12_345, seconds: 900);
+
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+            ->assertCreated()
+            ->assertJsonPath('data.estimate_is_approximate', false)
+            ->assertJsonPath('data.distance_metres', 12_345);
+
+        Log::shouldHaveReceived('warning')->twice()->withArgs(fn (string $message): bool => str_starts_with($message, 'The journey cache failed'));
     }
 
     #[Test]

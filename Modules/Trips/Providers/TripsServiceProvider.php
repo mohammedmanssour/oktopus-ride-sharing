@@ -2,9 +2,11 @@
 
 namespace Modules\Trips\Providers;
 
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use Modules\Trips\Contracts\MapsProvider;
+use Modules\Trips\Maps\CachedMapsProvider;
 use Modules\Trips\Maps\FakeMapsProvider;
 use Modules\Trips\Maps\GoogleMapsProvider;
 use Modules\Trips\Maps\OsrmMapsProvider;
@@ -31,20 +33,29 @@ class TripsServiceProvider extends ServiceProvider
     {
         $this->app->register(RouteServiceProvider::class);
 
-        $this->app->bind(MapsProvider::class, fn (): MapsProvider => $this->configuredMapsProvider());
+        $this->app->bind(MapsProvider::class, function (): MapsProvider {
+            $provider = (string) config('trips.maps.provider');
+
+            return new CachedMapsProvider(
+                $this->configuredMapsProvider($provider),
+                $this->app->make(Repository::class),
+                $provider,
+                (int) config('trips.maps.cache_seconds'),
+            );
+        });
     }
 
     /**
-     * The maps provider that `trips.maps.provider` names. An unknown name, or OSRM without a base URL, fails at once.
+     * The maps provider that `trips.maps.provider` names; the binding wraps it in the journey cache. An unknown
+     * name, or OSRM without a base URL, fails at once. The fake comes from the container, so a test can put its
+     * own fake behind the journey cache.
      */
-    private function configuredMapsProvider(): MapsProvider
+    private function configuredMapsProvider(string $provider): MapsProvider
     {
-        $provider = config('trips.maps.provider');
-
         return match ($provider) {
             'osrm' => new OsrmMapsProvider($this->osrmBaseUrl(), ...$this->attemptSettings()),
             'google' => new GoogleMapsProvider((string) config('services.google_maps.key'), ...$this->attemptSettings()),
-            'fake' => new FakeMapsProvider,
+            'fake' => $this->app->make(FakeMapsProvider::class),
             default => throw new InvalidArgumentException("Unknown maps provider [{$provider}]."),
         };
     }

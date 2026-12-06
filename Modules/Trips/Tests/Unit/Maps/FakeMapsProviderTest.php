@@ -99,6 +99,19 @@ class FakeMapsProviderTest extends TestCase
         $fake->assertNotCalled();
     }
 
+    #[Test]
+    public function assert_called_times_passes_for_the_number_of_journeys_asked_and_fails_for_another(): void
+    {
+        $fake = new FakeMapsProvider;
+        $fake->journey(...$this->pointsApart(1_000));
+        $fake->journey(...$this->pointsApart(1_000));
+
+        $fake->assertCalledTimes(2);
+
+        $this->expectException(AssertionFailedError::class);
+        $fake->assertCalledTimes(1);
+    }
+
     /**
      * Two points along the meridian from (0, 0) whose straight-line distance is the given whole metres.
      *
