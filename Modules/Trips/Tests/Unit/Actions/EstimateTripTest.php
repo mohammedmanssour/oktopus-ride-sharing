@@ -26,6 +26,25 @@ class EstimateTripTest extends TestCase
         $this->assertSame('AED', $estimate->getCurrency()->getCode());
     }
 
+    /**
+     * 500 + 200 × 12.345 (2,469) = 2,969: the per-minute fare adds nothing.
+     */
+    #[Test]
+    public function without_a_predicted_duration_it_is_the_base_fare_plus_the_per_km_fare_for_the_distance(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->make();
+
+        $this->assertSame('2969', EstimateTrip::make()->handle($tariff, 12_345, null)->getAmount());
+    }
+
+    #[Test]
+    public function without_a_predicted_duration_the_minimum_fare_still_wins_for_a_short_trip(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, perMinuteFare: 30, minimumFare: 1500)->make();
+
+        $this->assertSame('1500', EstimateTrip::make()->handle($tariff, 1_000, null)->getAmount());
+    }
+
     #[Test]
     public function the_minimum_fare_wins_for_a_short_trip(): void
     {

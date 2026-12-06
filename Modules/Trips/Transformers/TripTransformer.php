@@ -19,7 +19,7 @@ class TripTransformer extends TransformerAbstract
     protected array $defaultIncludes = ['city'];
 
     /**
-     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: int, estimate: array<string, mixed>, created_at: ?Carbon}
+     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, created_at: ?Carbon}
      */
     public function transform(Trip $model): array
     {
@@ -37,6 +37,7 @@ class TripTransformer extends TransformerAbstract
             'distance_metres' => $model->distance_metres,
             'predicted_seconds' => $model->predicted_seconds,
             'estimate' => $model->estimate->transform(),
+            'estimate_is_approximate' => $model->estimate_is_approximate,
             'created_at' => $model->created_at,
         ];
     }

@@ -4,12 +4,12 @@ namespace Modules\Trips\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Actions\RequestTrip;
 use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
-use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
@@ -50,6 +50,7 @@ class RequestTripTest extends TestCase
         $this->assertSame(900, $trip->predicted_seconds);
         $this->assertSame('AED', $trip->currency);
         $this->assertSame('3719', $trip->estimate->getAmount());
+        $this->assertFalse($trip->estimate_is_approximate);
         $this->assertSame(0.0, $trip->pickup->latitude);
         $this->assertSame(0.0, $trip->pickup->longitude);
         $this->assertSame(0.0899322, $trip->dropoff->latitude);
@@ -94,22 +95,87 @@ class RequestTripTest extends TestCase
         $this->assertSame(100, $trip->refresh()->distance_metres);
     }
 
+    /**
+     * 500 + 200 × 12.345 (2,469) = 2,969: no per-minute term without a predicted duration.
+     */
     #[Test]
-    public function a_maps_provider_failure_is_thrown_and_writes_no_row(): void
+    #[TestWith(['fails'])]
+    #[TestWith(['timesOut'])]
+    public function when_the_maps_provider_gives_no_journey_the_trip_is_priced_from_the_straight_line_and_marked_approximate(string $failure): void
+    {
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create()->city;
+        $this->fakeMapsProvider()->{$failure}();
+
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest($city, metres: 12_345));
+
+        $this->assertModelIs($trip, Trip::query()->sole());
+        $trip->refresh();
+        $this->assertSame(TripStatus::Requested, $trip->status);
+        $this->assertSame(12_345, $trip->distance_metres);
+        $this->assertNull($trip->predicted_seconds);
+        $this->assertSame('2969', $trip->estimate->getAmount());
+        $this->assertTrue($trip->estimate_is_approximate);
+    }
+
+    #[Test]
+    #[TestWith([100])]
+    #[TestWith([200_000])]
+    public function during_the_fallback_the_straight_line_limits_are_accepted(int $metres): void
+    {
+        $this->fakeMapsProvider()->fails();
+
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres));
+
+        $this->assertSame($metres, $trip->refresh()->distance_metres);
+    }
+
+    #[Test]
+    #[TestWith([99])]
+    #[TestWith([200_001])]
+    public function during_the_fallback_a_straight_line_outside_the_limits_is_refused_and_writes_no_row(int $metres): void
     {
         $this->fakeMapsProvider()->fails();
 
         $this->assertRefused(
-            JourneyUnavailableException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
+            TripDistanceOutOfRangeException::class,
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres)),
         );
 
         $this->assertSame(0, Trip::query()->count());
     }
 
     #[Test]
-    public function no_road_between_the_points_is_thrown_and_writes_no_row(): void
+    public function the_fallback_logs_one_warning_with_the_provider_the_reason_and_the_attempts_and_no_coordinates(): void
     {
+        Log::spy();
+        $this->fakeMapsProvider()->timesOut();
+
+        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+
+        Log::shouldHaveReceived('warning')->once()->with('The maps provider gave no journey; the trip estimate is approximate.', [
+            'provider' => 'fake',
+            'reason' => 'timeout',
+            'http_status' => null,
+            'attempts' => 2,
+            'message' => 'The maps provider gave no journey: timeout after 2 attempt(s).',
+        ]);
+    }
+
+    #[Test]
+    public function a_journey_writes_no_log(): void
+    {
+        Log::spy();
+        $this->fakeMapsProvider()->returns(metres: 1_300, seconds: 156);
+
+        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    #[Test]
+    public function no_road_between_the_points_is_thrown_without_a_fallback_and_writes_no_row(): void
+    {
+        Log::spy();
         $this->fakeMapsProvider()->findsNoRoad();
 
         $this->assertRefused(
@@ -118,6 +184,7 @@ class RequestTripTest extends TestCase
         );
 
         $this->assertSame(0, Trip::query()->count());
+        Log::shouldNotHaveReceived('warning');
     }
 
     #[Test]

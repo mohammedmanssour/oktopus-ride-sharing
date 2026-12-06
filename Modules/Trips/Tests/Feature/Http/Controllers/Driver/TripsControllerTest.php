@@ -60,6 +60,18 @@ class TripsControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_driver_sees_that_a_requested_trips_estimate_is_approximate(): void
+    {
+        $trip = Trip::factory()->requested()->approximate()->create();
+
+        $this->withToken($this->tokenFor($this->driver(), Channel::DriverApp))
+            ->getJson(route('driver.trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.estimate_is_approximate', true)
+            ->assertJsonPath('data.predicted_seconds', null);
+    }
+
+    #[Test]
     public function the_answer_has_no_rider_name_email_or_id(): void
     {
         $trip = Trip::factory()->requested()->create();

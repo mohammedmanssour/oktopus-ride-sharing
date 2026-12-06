@@ -2,14 +2,14 @@
 
 namespace Modules\Trips\Maps;
 
-use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\JourneyData;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
+use Modules\Trips\Maps\Concerns\CallsMapsProvider;
 
 /**
  * The Google Maps Routes API, without traffic, the same as OSRM. It answers whole metres and a
@@ -17,16 +17,22 @@ use Modules\Trips\Exceptions\NoRoadJourneyException;
  */
 class GoogleMapsProvider implements MapsProvider
 {
+    use CallsMapsProvider;
+
     private const string ComputeRoutesUrl = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 
-    public function __construct(private readonly string $apiKey) {}
+    public function __construct(
+        private readonly string $apiKey,
+        private readonly int $timeoutSeconds,
+        private readonly int $retries,
+    ) {}
 
     public function journey(Point $pickup, Point $dropoff): JourneyData
     {
         $response = $this->computeRoutes($pickup, $dropoff);
 
         if ($response->failed()) {
-            throw new JourneyUnavailableException;
+            throw $this->failedStatus($response);
         }
 
         if (! $response->json('routes.0')) {
@@ -44,21 +50,17 @@ class GoogleMapsProvider implements MapsProvider
      */
     private function computeRoutes(Point $pickup, Point $dropoff): Response
     {
-        try {
-            return Http::acceptJson()
-                ->withHeaders([
-                    'X-Goog-Api-Key' => $this->apiKey,
-                    'X-Goog-FieldMask' => 'routes.distanceMeters,routes.duration',
-                ])
-                ->post(self::ComputeRoutesUrl, [
-                    'origin' => $this->waypoint($pickup),
-                    'destination' => $this->waypoint($dropoff),
-                    'travelMode' => 'DRIVE',
-                    'routingPreference' => 'TRAFFIC_UNAWARE',
-                ]);
-        } catch (ConnectionException $exception) {
-            throw new JourneyUnavailableException($exception);
-        }
+        return $this->send(fn (PendingRequest $request): Response => $request
+            ->withHeaders([
+                'X-Goog-Api-Key' => $this->apiKey,
+                'X-Goog-FieldMask' => 'routes.distanceMeters,routes.duration',
+            ])
+            ->post(self::ComputeRoutesUrl, [
+                'origin' => $this->waypoint($pickup),
+                'destination' => $this->waypoint($dropoff),
+                'travelMode' => 'DRIVE',
+                'routingPreference' => 'TRAFFIC_UNAWARE',
+            ]));
     }
 
     /**

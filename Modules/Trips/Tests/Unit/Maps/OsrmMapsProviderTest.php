@@ -4,13 +4,16 @@ namespace Modules\Trips\Tests\Unit\Maps;
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Modules\Shared\Support\Point;
+use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Maps\OsrmMapsProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
+use Throwable;
 
 class OsrmMapsProviderTest extends TestCase
 {
@@ -52,29 +55,121 @@ class OsrmMapsProviderTest extends TestCase
 
         $this->expectException(NoRoadJourneyException::class);
 
-        $this->provider()->journey(...$this->points());
+        try {
+            $this->provider()->journey(...$this->points());
+        } finally {
+            Http::assertSentCount(1);
+        }
     }
 
     #[Test]
-    public function an_invalid_query_answer_throws_journey_unavailable(): void
+    public function each_attempt_waits_for_the_configured_timeout(): void
+    {
+        Http::preventStrayRequests();
+        $timeouts = [];
+        Http::fake([self::RouteUrl => function (Request $request, array $options) use (&$timeouts) {
+            $timeouts[] = $options['timeout'];
+
+            return Http::response($this->fixture('osrm-route.json'));
+        }]);
+
+        $this->provider()->journey(...$this->points());
+
+        $this->assertSame([2], $timeouts);
+    }
+
+    #[Test]
+    public function a_server_error_then_an_answer_gives_the_journey_after_100_ms(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::sequence()->push('Bad Gateway', 502)->push($this->fixture('osrm-route.json'))]);
+
+        $journey = $this->provider()->journey(...$this->points());
+
+        $this->assertSame(1_235, $journey->metres);
+        Http::assertSentCount(2);
+        Sleep::assertSequence([Sleep::for(100)->milliseconds()]);
+    }
+
+    #[Test]
+    public function a_connection_error_then_an_answer_gives_the_journey(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::sequence()->pushFailedConnection()->push($this->fixture('osrm-route.json'))]);
+
+        $this->assertSame(1_235, $this->provider()->journey(...$this->points())->metres);
+    }
+
+    #[Test]
+    public function two_server_errors_throw_journey_unavailable_with_the_status_after_2_attempts(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::response('Bad Gateway', 502)]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::HttpStatus, $failure->reason);
+        $this->assertSame(502, $failure->httpStatus);
+        $this->assertSame(2, $failure->attempts);
+    }
+
+    #[Test]
+    public function two_timeouts_throw_journey_unavailable_for_a_timeout(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::failedConnection('cURL error 28: Operation timed out after 2001 milliseconds')]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::Timeout, $failure->reason);
+        $this->assertSame(2, $failure->attempts);
+    }
+
+    #[Test]
+    public function two_connection_errors_throw_journey_unavailable_without_the_url(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::failedConnection()]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::Connection, $failure->reason);
+        $this->assertSame(2, $failure->attempts);
+        $this->assertStringNotContainsString('25.2048', $failure->getMessage());
+    }
+
+    #[Test]
+    #[TestWith([403])]
+    #[TestWith([429])]
+    public function a_client_error_throws_journey_unavailable_after_1_attempt(int $status): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::RouteUrl => Http::response('Refused', $status)]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::HttpStatus, $failure->reason);
+        $this->assertSame($status, $failure->httpStatus);
+        $this->assertSame(1, $failure->attempts);
+        Sleep::assertNeverSlept();
+    }
+
+    #[Test]
+    public function an_invalid_query_answer_throws_journey_unavailable_for_an_unexpected_answer_after_1_attempt(): void
     {
         Http::preventStrayRequests();
         Http::fake([self::RouteUrl => Http::response($this->fixture('osrm-invalid-query.json'), 400)]);
 
-        $this->expectException(JourneyUnavailableException::class);
+        $failure = $this->failure();
 
-        $this->provider()->journey(...$this->points());
-    }
-
-    #[Test]
-    public function a_server_error_throws_journey_unavailable(): void
-    {
-        Http::preventStrayRequests();
-        Http::fake([self::RouteUrl => Http::response('Bad Gateway', 502)]);
-
-        $this->expectException(JourneyUnavailableException::class);
-
-        $this->provider()->journey(...$this->points());
+        $this->assertSame(JourneyFailure::UnexpectedAnswer, $failure->reason);
+        $this->assertSame(1, $failure->attempts);
     }
 
     #[Test]
@@ -88,20 +183,22 @@ class OsrmMapsProviderTest extends TestCase
         $this->provider()->journey(...$this->points());
     }
 
-    #[Test]
-    public function a_connection_error_throws_journey_unavailable(): void
-    {
-        Http::preventStrayRequests();
-        Http::fake([self::RouteUrl => Http::failedConnection()]);
-
-        $this->expectException(JourneyUnavailableException::class);
-
-        $this->provider()->journey(...$this->points());
-    }
-
     private function provider(): OsrmMapsProvider
     {
-        return new OsrmMapsProvider('https://osrm.test/');
+        return new OsrmMapsProvider('https://osrm.test/', timeoutSeconds: 2, retries: 1);
+    }
+
+    private function failure(): JourneyUnavailableException
+    {
+        try {
+            $this->provider()->journey(...$this->points());
+        } catch (Throwable $thrown) {
+            $this->assertInstanceOf(JourneyUnavailableException::class, $thrown);
+
+            return $thrown;
+        }
+
+        $this->fail('The provider gave a journey.');
     }
 
     /**

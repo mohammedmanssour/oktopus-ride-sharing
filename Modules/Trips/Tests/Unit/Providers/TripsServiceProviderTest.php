@@ -2,8 +2,13 @@
 
 namespace Modules\Trips\Tests\Unit\Providers;
 
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use InvalidArgumentException;
+use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
+use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Maps\FakeMapsProvider;
 use Modules\Trips\Maps\GoogleMapsProvider;
 use Modules\Trips\Maps\OsrmMapsProvider;
@@ -48,6 +53,41 @@ class TripsServiceProviderTest extends TestCase
         config(['trips.maps.provider' => $provider, 'services.osrm.base_url' => 'https://osrm.test']);
 
         $this->assertInstanceOf($adapter, $this->app->make(MapsProvider::class));
+    }
+
+    #[Test]
+    #[TestWith(['osrm'])]
+    #[TestWith(['google'])]
+    public function a_real_provider_waits_for_the_configured_timeout_and_retries_as_configured(string $provider): void
+    {
+        config(['trips.maps.provider' => $provider, 'services.osrm.base_url' => 'https://osrm.test', 'trips.maps.timeout' => 5, 'trips.maps.retries' => 3]);
+        Http::preventStrayRequests();
+        Sleep::fake();
+        $timeouts = [];
+        Http::fake(['*' => function (Request $request, array $options) use (&$timeouts) {
+            $timeouts[] = $options['timeout'];
+
+            return Http::response('Unavailable', 503);
+        }]);
+
+        try {
+            $this->app->make(MapsProvider::class)->journey(
+                Point::fromArray(['latitude' => 25.2048, 'longitude' => 55.2708]),
+                Point::fromArray(['latitude' => 25.2144, 'longitude' => 55.2796]),
+            );
+        } catch (JourneyUnavailableException) {
+        }
+
+        $this->assertSame([5, 5, 5, 5], $timeouts);
+    }
+
+    #[Test]
+    public function the_maps_timeout_is_2_seconds_and_the_retries_1_by_default(): void
+    {
+        $config = require module_path('Trips', 'config/config.php');
+
+        $this->assertSame(2, $config['maps']['timeout']);
+        $this->assertSame(1, $config['maps']['retries']);
     }
 
     #[Test]

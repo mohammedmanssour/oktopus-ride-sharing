@@ -42,11 +42,24 @@ class TripsServiceProvider extends ServiceProvider
         $provider = config('trips.maps.provider');
 
         return match ($provider) {
-            'osrm' => new OsrmMapsProvider($this->osrmBaseUrl()),
-            'google' => new GoogleMapsProvider((string) config('services.google_maps.key')),
+            'osrm' => new OsrmMapsProvider($this->osrmBaseUrl(), ...$this->attemptSettings()),
+            'google' => new GoogleMapsProvider((string) config('services.google_maps.key'), ...$this->attemptSettings()),
             'fake' => new FakeMapsProvider,
             default => throw new InvalidArgumentException("Unknown maps provider [{$provider}]."),
         };
+    }
+
+    /**
+     * The timeout of each attempt and the number of retries, for a real provider.
+     *
+     * @return array{timeoutSeconds: int, retries: int}
+     */
+    private function attemptSettings(): array
+    {
+        return [
+            'timeoutSeconds' => (int) config('trips.maps.timeout'),
+            'retries' => (int) config('trips.maps.retries'),
+        ];
     }
 
     /**

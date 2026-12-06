@@ -9,7 +9,8 @@ return new class extends Migration
 {
     /**
      * Riders' trips. A trip keeps the tariff it was priced with (ADR 0003), the distance and the predicted
-     * duration the estimate used, and its estimate in the tariff's currency. A rider has one open trip at most: a partial unique
+     * duration the estimate used, and its estimate in the tariff's currency. An approximate estimate used the
+     * straight-line distance and has no predicted duration. A rider has one open trip at most: a partial unique
      * index on the rider for the open statuses, so of two parallel requests one insert succeeds.
      */
     public function up(): void
@@ -24,9 +25,10 @@ return new class extends Migration
             $table->decimal('dropoff_latitude', 10, 7);
             $table->decimal('dropoff_longitude', 10, 7);
             $table->unsignedInteger('distance_metres');
-            $table->unsignedInteger('predicted_seconds');
+            $table->unsignedInteger('predicted_seconds')->nullable();
             $table->char('currency', 3);
             $table->unsignedInteger('estimate');
+            $table->boolean('estimate_is_approximate')->default(false);
             $table->string('status');
             $table->timestamps();
         });

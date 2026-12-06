@@ -2,28 +2,35 @@
 
 namespace Modules\Trips\Maps;
 
-use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\JourneyData;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
+use Modules\Trips\Maps\Concerns\CallsMapsProvider;
 
 /**
  * The OSRM route service. It answers decimal metres and seconds for the fastest driving route.
  * NoRoute (no road joins the points) and NoSegment (a point is too far from any road) come with
- * HTTP 400; both, and an Ok answer with no route, mean that no road joins the points.
+ * HTTP 400; both, and an Ok answer with no route, mean that no road joins the points. Any other code is
+ * an unexpected answer.
  */
 class OsrmMapsProvider implements MapsProvider
 {
+    use CallsMapsProvider;
+
     /**
      * @var list<string>
      */
     private const array NoRoadCodes = ['NoRoute', 'NoSegment'];
 
-    public function __construct(private readonly string $baseUrl) {}
+    public function __construct(
+        private readonly string $baseUrl,
+        private readonly int $timeoutSeconds,
+        private readonly int $retries,
+    ) {}
 
     public function journey(Point $pickup, Point $dropoff): JourneyData
     {
@@ -33,8 +40,12 @@ class OsrmMapsProvider implements MapsProvider
             throw new NoRoadJourneyException;
         }
 
-        if ($response->failed() || $response->json('code') !== 'Ok') {
-            throw new JourneyUnavailableException;
+        if ($response->serverError() || ($response->failed() && ! is_string($response->json('code')))) {
+            throw $this->failedStatus($response);
+        }
+
+        if ($response->json('code') !== 'Ok') {
+            throw $this->unexpectedAnswer($response);
         }
 
         if (! $response->json('routes.0')) {
@@ -59,11 +70,7 @@ class OsrmMapsProvider implements MapsProvider
             $this->coordinates($dropoff),
         );
 
-        try {
-            return Http::acceptJson()->get($url, ['overview' => 'false']);
-        } catch (ConnectionException $exception) {
-            throw new JourneyUnavailableException($exception);
-        }
+        return $this->send(fn (PendingRequest $request): Response => $request->get($url, ['overview' => 'false']));
     }
 
     /**

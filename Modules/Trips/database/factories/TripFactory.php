@@ -38,8 +38,17 @@ class TripFactory extends Factory
             'predicted_seconds' => 110,
             'currency' => fn (array $attributes): string => Tariff::query()->whereKey($attributes['tariff_id'])->value('currency'),
             'estimate' => fn (array $attributes): Money => Money::fromInt(fake()->numberBetween(1000, 5000), new Currency($attributes['currency'])),
+            'estimate_is_approximate' => false,
             'status' => TripStatus::Requested,
         ];
+    }
+
+    /**
+     * A trip priced from the straight-line distance, because the maps provider gave no journey.
+     */
+    public function approximate(): static
+    {
+        return $this->state(['estimate_is_approximate' => true, 'predicted_seconds' => null]);
     }
 
     public function requested(): static

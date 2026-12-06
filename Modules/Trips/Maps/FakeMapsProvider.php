@@ -5,6 +5,7 @@ namespace Modules\Trips\Maps;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\JourneyData;
+use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Support\Distance;
@@ -15,7 +16,8 @@ use Throwable;
  * A maps provider for tests and local development; it calls no outside service.
  *
  * By default the road is the straight line × 1.3, driven at 30 km/h, each rounded half-up. A test sets
- * an exact journey with returns(), or makes the next call fail with fails() or findsNoRoad().
+ * an exact journey with returns(), or makes the next call fail with fails(), timesOut() or findsNoRoad().
+ * A failure is the provider's last word, after its retries.
  */
 class FakeMapsProvider implements MapsProvider
 {
@@ -54,7 +56,14 @@ class FakeMapsProvider implements MapsProvider
 
     public function fails(): static
     {
-        $this->failure = new JourneyUnavailableException;
+        $this->failure = new JourneyUnavailableException(JourneyFailure::Connection, attempts: 2);
+
+        return $this;
+    }
+
+    public function timesOut(): static
+    {
+        $this->failure = new JourneyUnavailableException(JourneyFailure::Timeout, attempts: 2);
 
         return $this;
     }

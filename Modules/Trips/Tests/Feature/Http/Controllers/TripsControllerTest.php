@@ -8,7 +8,6 @@ use Illuminate\Testing\TestResponse;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Enums\TripStatus;
-use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
@@ -65,6 +64,7 @@ class TripsControllerTest extends TestCase
                 'currency' => 'AED',
                 'formatted' => "AED\u{00A0}37.19",
             ],
+            'estimate_is_approximate' => false,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
         $response->assertJsonMissingPath('data.rider');
@@ -76,6 +76,7 @@ class TripsControllerTest extends TestCase
         $this->assertSame(900, $trip->predicted_seconds);
         $this->assertSame('AED', $trip->currency);
         $this->assertSame('3719', $trip->estimate->getAmount());
+        $this->assertFalse($trip->estimate_is_approximate);
     }
 
     #[Test]
@@ -110,17 +111,45 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
+    /**
+     * The straight line to latitude 0.111 is 12,343 metres. 500 + 200 × 12.343 (2,469) = 2,969.
+     */
     #[Test]
-    public function a_maps_provider_failure_returns_503_and_writes_no_row(): void
+    #[TestWith(['fails'])]
+    #[TestWith(['timesOut'])]
+    public function when_the_maps_provider_gives_no_journey_the_rider_gets_the_trip_with_an_approximate_estimate(string $failure): void
     {
-        $this->fakeMapsProvider()->fails();
+        $city = City::factory()->create(['name' => 'Dubai']);
+        Tariff::factory()->for($city)->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->current()->create();
+        $this->fakeMapsProvider()->{$failure}();
 
-        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
-            ->assertServiceUnavailable()
-            ->assertJsonPath('message', (new JourneyUnavailableException)->getMessage());
+        $response = $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+            ->assertCreated();
 
-        $this->assertSame(0, Trip::query()->count());
+        $trip = Trip::query()->sole();
+        $response->assertExactJson(['data' => [
+            'id' => $trip->id,
+            'status' => 'requested',
+            'city' => ['data' => ['id' => $city->id, 'name' => 'Dubai', 'created_at' => '2027-03-10T10:00:00.000000Z']],
+            'pickup' => ['latitude' => 0, 'longitude' => 0],
+            'dropoff' => ['latitude' => 0.111, 'longitude' => 0],
+            'distance_metres' => 12_343,
+            'predicted_seconds' => null,
+            'estimate' => [
+                'raw' => '2969',
+                'decimal' => 29.69,
+                'currency' => 'AED',
+                'formatted' => "AED\u{00A0}29.69",
+            ],
+            'estimate_is_approximate' => true,
+            'created_at' => '2027-03-10T10:00:00.000000Z',
+        ]]);
+
+        $this->assertSame(12_343, $trip->distance_metres);
+        $this->assertNull($trip->predicted_seconds);
+        $this->assertSame('2969', $trip->estimate->getAmount());
+        $this->assertTrue($trip->estimate_is_approximate);
     }
 
     #[Test]

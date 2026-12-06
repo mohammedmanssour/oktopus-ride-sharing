@@ -17,7 +17,7 @@ interface MapsProvider
      * The road distance and the predicted duration from the pickup point to the drop-off point,
      * each rounded half-up to a whole number.
      *
-     * @throws JourneyUnavailableException when the provider fails or does not answer
+     * @throws JourneyUnavailableException when the provider fails, does not answer in time, or answers something unexpected, after its retries
      * @throws NoRoadJourneyException when the provider answers that no road joins the points
      */
     public function journey(Point $pickup, Point $dropoff): JourneyData;

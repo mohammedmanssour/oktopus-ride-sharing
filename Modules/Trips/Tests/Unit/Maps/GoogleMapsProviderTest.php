@@ -4,13 +4,16 @@ namespace Modules\Trips\Tests\Unit\Maps;
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Modules\Shared\Support\Point;
+use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Maps\GoogleMapsProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
+use Throwable;
 
 class GoogleMapsProviderTest extends TestCase
 {
@@ -65,36 +68,126 @@ class GoogleMapsProviderTest extends TestCase
 
         $this->expectException(NoRoadJourneyException::class);
 
+        try {
+            $this->provider()->journey(...$this->points());
+        } finally {
+            Http::assertSentCount(1);
+        }
+    }
+
+    #[Test]
+    public function each_attempt_waits_for_the_configured_timeout(): void
+    {
+        Http::preventStrayRequests();
+        $timeouts = [];
+        Http::fake([self::ComputeRoutesUrl => function (Request $request, array $options) use (&$timeouts) {
+            $timeouts[] = $options['timeout'];
+
+            return Http::response($this->fixture('google-route.json'));
+        }]);
+
         $this->provider()->journey(...$this->points());
+
+        $this->assertSame([2], $timeouts);
+    }
+
+    #[Test]
+    public function a_server_error_then_an_answer_gives_the_journey_after_100_ms(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::ComputeRoutesUrl => Http::sequence()->push('Unavailable', 503)->push($this->fixture('google-route.json'))]);
+
+        $journey = $this->provider()->journey(...$this->points());
+
+        $this->assertSame(1_235, $journey->metres);
+        Http::assertSentCount(2);
+        Sleep::assertSequence([Sleep::for(100)->milliseconds()]);
+    }
+
+    #[Test]
+    public function a_connection_error_then_an_answer_gives_the_journey(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::ComputeRoutesUrl => Http::sequence()->pushFailedConnection()->push($this->fixture('google-route.json'))]);
+
+        $this->assertSame(1_235, $this->provider()->journey(...$this->points())->metres);
+    }
+
+    #[Test]
+    public function two_server_errors_throw_journey_unavailable_with_the_status_after_2_attempts(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::ComputeRoutesUrl => Http::response('Internal', 500)]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::HttpStatus, $failure->reason);
+        $this->assertSame(500, $failure->httpStatus);
+        $this->assertSame(2, $failure->attempts);
+    }
+
+    #[Test]
+    public function two_timeouts_throw_journey_unavailable_for_a_timeout(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::ComputeRoutesUrl => Http::failedConnection('cURL error 28: Operation timed out after 2001 milliseconds')]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::Timeout, $failure->reason);
+        $this->assertSame(2, $failure->attempts);
+    }
+
+    #[Test]
+    public function two_connection_errors_throw_journey_unavailable_for_a_connection_error(): void
+    {
+        Http::preventStrayRequests();
+        Sleep::fake();
+        Http::fake([self::ComputeRoutesUrl => Http::failedConnection()]);
+
+        $failure = $this->failure();
+
+        $this->assertSame(JourneyFailure::Connection, $failure->reason);
+        $this->assertSame(2, $failure->attempts);
     }
 
     #[Test]
     #[TestWith([403])]
-    #[TestWith([500])]
-    public function an_error_answer_throws_journey_unavailable(int $status): void
+    #[TestWith([429])]
+    public function a_client_error_throws_journey_unavailable_after_1_attempt(int $status): void
     {
         Http::preventStrayRequests();
+        Sleep::fake();
         Http::fake([self::ComputeRoutesUrl => Http::response($this->fixture('google-permission-denied.json'), $status)]);
 
-        $this->expectException(JourneyUnavailableException::class);
+        $failure = $this->failure();
 
-        $this->provider()->journey(...$this->points());
-    }
-
-    #[Test]
-    public function a_connection_error_throws_journey_unavailable(): void
-    {
-        Http::preventStrayRequests();
-        Http::fake([self::ComputeRoutesUrl => Http::failedConnection()]);
-
-        $this->expectException(JourneyUnavailableException::class);
-
-        $this->provider()->journey(...$this->points());
+        $this->assertSame(JourneyFailure::HttpStatus, $failure->reason);
+        $this->assertSame($status, $failure->httpStatus);
+        $this->assertSame(1, $failure->attempts);
+        Sleep::assertNeverSlept();
     }
 
     private function provider(): GoogleMapsProvider
     {
-        return new GoogleMapsProvider('test-key');
+        return new GoogleMapsProvider('test-key', timeoutSeconds: 2, retries: 1);
+    }
+
+    private function failure(): JourneyUnavailableException
+    {
+        try {
+            $this->provider()->journey(...$this->points());
+        } catch (Throwable $thrown) {
+            $this->assertInstanceOf(JourneyUnavailableException::class, $thrown);
+
+            return $thrown;
+        }
+
+        $this->fail('The provider gave a journey.');
     }
 
     /**

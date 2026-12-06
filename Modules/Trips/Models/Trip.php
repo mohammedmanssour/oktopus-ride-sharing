@@ -29,10 +29,11 @@ use Modules\Users\Models\User;
  * @property int $tariff_id
  * @property Point $pickup
  * @property Point $dropoff
- * @property int $distance_metres the distance the estimate used: the road distance, in whole metres
- * @property int $predicted_seconds the predicted duration the estimate used, in whole seconds
+ * @property int $distance_metres the distance the estimate used, in whole metres: the road distance, or the straight-line distance when the estimate is approximate
+ * @property ?int $predicted_seconds the predicted duration the estimate used, in whole seconds; null when the estimate is approximate
  * @property string $currency the tariff's currency
  * @property Money $estimate
+ * @property bool $estimate_is_approximate whether the maps provider gave no journey, so the estimate used the straight-line distance
  * @property TripStatus $status
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
@@ -51,12 +52,12 @@ class Trip extends Model
     public const string OpenRiderIndex = 'trips_open_rider_unique';
 
     /**
-     * The shortest road distance a rider may request.
+     * The shortest distance a rider may request: by road, or in a straight line during the fallback.
      */
     public const int MinimumDistanceMetres = 100;
 
     /**
-     * The longest road distance a rider may request.
+     * The longest distance a rider may request: by road, or in a straight line during the fallback.
      */
     public const int MaximumDistanceMetres = 200_000;
 
@@ -75,6 +76,7 @@ class Trip extends Model
         'predicted_seconds',
         'currency',
         'estimate',
+        'estimate_is_approximate',
         'status',
     ];
 
@@ -89,6 +91,7 @@ class Trip extends Model
             'distance_metres' => 'integer',
             'predicted_seconds' => 'integer',
             'estimate' => MoneyCast::class.':currency',
+            'estimate_is_approximate' => 'boolean',
             'status' => TripStatus::class,
         ];
     }

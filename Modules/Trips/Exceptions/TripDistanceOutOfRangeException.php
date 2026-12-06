@@ -6,7 +6,7 @@ use Modules\Shared\Exceptions\HTTPException;
 use Modules\Trips\Models\Trip;
 
 /**
- * The trip's road distance is outside Trip::MinimumDistanceMetres to Trip::MaximumDistanceMetres.
+ * The trip's distance (by road, or in a straight line during the fallback) is outside Trip::MinimumDistanceMetres to Trip::MaximumDistanceMetres.
  */
 class TripDistanceOutOfRangeException extends HTTPException
 {

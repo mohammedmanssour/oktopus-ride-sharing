@@ -3,6 +3,7 @@
 namespace Modules\Trips\Tests\Unit\Maps;
 
 use Modules\Shared\Support\Point;
+use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Maps\FakeMapsProvider;
@@ -52,6 +53,17 @@ class FakeMapsProviderTest extends TestCase
         $this->expectException(JourneyUnavailableException::class);
 
         (new FakeMapsProvider)->fails()->journey(...$this->pointsApart(1_000));
+    }
+
+    #[Test]
+    public function it_throws_journey_unavailable_for_a_timeout_when_a_test_makes_it_time_out(): void
+    {
+        try {
+            (new FakeMapsProvider)->timesOut()->journey(...$this->pointsApart(1_000));
+            $this->fail('The fake gave a journey.');
+        } catch (JourneyUnavailableException $failure) {
+            $this->assertSame(JourneyFailure::Timeout, $failure->reason);
+        }
     }
 
     #[Test]
