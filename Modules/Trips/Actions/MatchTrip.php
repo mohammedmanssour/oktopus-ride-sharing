@@ -15,18 +15,18 @@ use Modules\Drivers\Support\DriverStatusGuard;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Exceptions\OpenTripAsRiderException;
 use Modules\Trips\Exceptions\OwnTripException;
+use Modules\Trips\Exceptions\TripNoLongerAvailableException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 
 /**
  * An online driver accepts a requested trip: the trip becomes matched with the driver and matched_at,
  * and the driver becomes busy, in one transaction. When the busy mark fails, the trip stays requested.
+ * When several drivers accept at once, exactly one wins: the others get TripNoLongerAvailableException and stay online.
  *
  * The checks run in this order: the trip is requested (else the same not-found error as a missing trip,
  * so the answer does not tell whether it exists); the driver is not its rider; the driver has no open trip
  * as a rider; the driver is online.
- *
- * Step 16 replaces the write with one conditional update; two parallel accepts are not handled here.
  */
 class MatchTrip
 {
@@ -40,6 +40,7 @@ class MatchTrip
      * @throws DriverOfflineException
      * @throws DriverBusyException
      * @throws ParallelStatusChangeException
+     * @throws TripNoLongerAvailableException
      */
     public function handle(User $driver, Trip $trip): Trip
     {
@@ -58,15 +59,37 @@ class MatchTrip
         DriverStatusGuard::ensureInAny($driver->currentStatus()->status, DriverStatus::Online);
 
         return DB::transaction(function () use ($driver, $trip): Trip {
-            $trip->update([
-                'status' => TripStatus::Matched,
-                'driver_id' => $driver->id,
-                'matched_at' => now(),
-            ]);
-
             ChangeDriverStatus::make()->handle($driver, DriverStatus::Busy);
+
+            $this->writeTheMatch($driver, $trip);
 
             return $trip->setRelation('driver', $driver);
         });
+    }
+
+    /**
+     * One conditional update on the status "requested": the changed rows decide the winner. It runs last in the
+     * transaction, because Postgres makes a parallel update of the same row wait until this transaction ends.
+     *
+     * @throws TripNoLongerAvailableException
+     */
+    private function writeTheMatch(User $driver, Trip $trip): void
+    {
+        $match = [
+            'status' => TripStatus::Matched,
+            'driver_id' => $driver->id,
+            'matched_at' => now(),
+        ];
+
+        $matched = Trip::query()
+            ->whereKey($trip->id)
+            ->status(TripStatus::Requested)
+            ->update($match) === 1;
+
+        if (! $matched) {
+            throw new TripNoLongerAvailableException;
+        }
+
+        $trip->fill($match)->syncOriginal();
     }
 }

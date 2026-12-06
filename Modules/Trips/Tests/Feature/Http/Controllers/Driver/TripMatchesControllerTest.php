@@ -128,6 +128,34 @@ class TripMatchesControllerTest extends TestCase
         $this->assertTripStaysRequested($trip, $driver, 1);
     }
 
+    /**
+     * Another driver wins after this driver's checks: their match lands while this driver is marked busy.
+     * The competing update runs inside this driver's transaction, so it rolls back with it; the trip
+     * keeps the winner in MatchTripTest and in MatchTripRaceTest.
+     */
+    #[Test]
+    public function a_driver_who_loses_the_race_gets_409_and_stays_online(): void
+    {
+        $driver = $this->onlineDriver();
+        $trip = Trip::factory()->requested()->create();
+        $winner = User::factory()->create();
+        DriverStatusChange::creating(function () use ($trip, $winner): void {
+            Trip::query()->whereKey($trip->id)->update([
+                'status' => TripStatus::Matched,
+                'driver_id' => $winner->id,
+                'matched_at' => now(),
+            ]);
+        });
+
+        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
+            ->postJson(route('driver.trips.match.store', $trip))
+            ->assertConflict()
+            ->assertJsonPath('message', 'This trip is no longer available.');
+
+        $this->assertSame(1, $driver->driverStatusChanges()->count());
+        $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
+    }
+
     #[Test]
     #[TestWith(['requested'])]
     #[TestWith(['matched'])]
