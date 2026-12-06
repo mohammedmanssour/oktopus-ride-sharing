@@ -4,11 +4,11 @@ namespace Modules\Trips\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Cities\Models\Tariff;
-use Modules\Trips\Actions\EstimateTrip;
+use Modules\Trips\Actions\CalculateFare;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
-class EstimateTripTest extends TestCase
+class CalculateFareTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -20,10 +20,10 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->make();
 
-        $estimate = EstimateTrip::make()->handle($tariff, 12_345, 900);
+        $fare = CalculateFare::make()->handle($tariff, 12_345, 900);
 
-        $this->assertSame('3719', $estimate->getAmount());
-        $this->assertSame('AED', $estimate->getCurrency()->getCode());
+        $this->assertSame('3719', $fare->getAmount());
+        $this->assertSame('AED', $fare->getCurrency()->getCode());
     }
 
     /**
@@ -34,7 +34,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->make();
 
-        $this->assertSame('2969', EstimateTrip::make()->handle($tariff, 12_345, null)->getAmount());
+        $this->assertSame('2969', CalculateFare::make()->handle($tariff, 12_345, null)->getAmount());
     }
 
     #[Test]
@@ -42,7 +42,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, perMinuteFare: 30, minimumFare: 1500)->make();
 
-        $this->assertSame('1500', EstimateTrip::make()->handle($tariff, 1_000, null)->getAmount());
+        $this->assertSame('1500', CalculateFare::make()->handle($tariff, 1_000, null)->getAmount());
     }
 
     #[Test]
@@ -50,7 +50,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, perMinuteFare: 30, minimumFare: 1500)->make();
 
-        $this->assertSame('1500', EstimateTrip::make()->handle($tariff, 1_000, 120)->getAmount());
+        $this->assertSame('1500', CalculateFare::make()->handle($tariff, 1_000, 120)->getAmount());
     }
 
     #[Test]
@@ -58,7 +58,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 500, perKmFare: 250, perMinuteFare: 0, minimumFare: 100)->make();
 
-        $this->assertSame('751', EstimateTrip::make()->handle($tariff, 1_002, 0)->getAmount());
+        $this->assertSame('751', CalculateFare::make()->handle($tariff, 1_002, 0)->getAmount());
     }
 
     /**
@@ -69,7 +69,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 100, perMinuteFare: 0, minimumFare: 0)->make();
 
-        $this->assertSame('101', EstimateTrip::make()->handle($tariff, 1_005, 0)->getAmount());
+        $this->assertSame('101', CalculateFare::make()->handle($tariff, 1_005, 0)->getAmount());
     }
 
     /**
@@ -80,7 +80,7 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 0, perMinuteFare: 1, minimumFare: 0)->make();
 
-        $this->assertSame('2', EstimateTrip::make()->handle($tariff, 0, 90)->getAmount());
+        $this->assertSame('2', CalculateFare::make()->handle($tariff, 0, 90)->getAmount());
     }
 
     /**
@@ -92,6 +92,30 @@ class EstimateTripTest extends TestCase
     {
         $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 0, perMinuteFare: 10_000, minimumFare: 0)->make();
 
-        $this->assertSame('167', EstimateTrip::make()->handle($tariff, 0, 1)->getAmount());
+        $this->assertSame('167', CalculateFare::make()->handle($tariff, 0, 1)->getAmount());
+    }
+
+    /**
+     * A final fare: the trip's distance from the request and 25 minutes from pickup to completion.
+     * 300 + 100 × 1.2 (120) + 30 × 1,500 ÷ 60 (750) = 1,170, below the minimum fare.
+     */
+    #[Test]
+    public function the_minimum_fare_wins_for_a_short_final_fare(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 300, perKmFare: 100, perMinuteFare: 30, minimumFare: 1500)->make();
+
+        $this->assertSame('1500', CalculateFare::make()->handle($tariff, 1_200, 1_500)->getAmount());
+    }
+
+    /**
+     * A final fare with half a minor unit in each term: 250 × 1.002 = 250.5, rounded up to 251;
+     * 1 × 90 ÷ 60 = 1.5, rounded up to 2. 251 + 2 = 253, not 252 from rounding the sum once.
+     */
+    #[Test]
+    public function a_final_fare_rounds_half_a_minor_unit_up_in_the_distance_and_the_duration_terms(): void
+    {
+        $tariff = Tariff::factory()->fares(baseFare: 0, perKmFare: 250, perMinuteFare: 1, minimumFare: 0)->make();
+
+        $this->assertSame('253', CalculateFare::make()->handle($tariff, 1_002, 90)->getAmount());
     }
 }

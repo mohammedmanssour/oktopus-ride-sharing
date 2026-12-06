@@ -9,8 +9,11 @@ use Modules\Shared\Support\Money;
 use Money\Money as PHPMoney;
 
 /**
- * The estimate of a trip from its journey:
+ * The fare of a trip, for the estimate and for the final fare:
  * max(base fare + per-km fare × metres ÷ 1000 + per-minute fare × seconds ÷ 60, minimum fare).
+ *
+ * The estimate passes the journey's metres and predicted seconds. The final fare passes the trip's
+ * distance from the request and the seconds from pickup to completion.
  *
  * Each product is rounded half-up to whole minor units, once. Metres ÷ 1000 is an exact decimal string,
  * so the distance term loses no minor unit. Seconds ÷ 60 has no exact decimal, so the duration term
@@ -18,7 +21,7 @@ use Money\Money as PHPMoney;
  *
  * An approximate estimate has no predicted duration (null seconds), so it has no per-minute term.
  */
-class EstimateTrip
+class CalculateFare
 {
     use AsFake,
         AsObject;

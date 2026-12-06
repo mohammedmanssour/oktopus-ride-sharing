@@ -68,28 +68,20 @@ class MatchTrip
     }
 
     /**
-     * One conditional update on the status "requested": the changed rows decide the winner. It runs last in the
-     * transaction, because Postgres makes a parallel update of the same row wait until this transaction ends.
+     * One conditional update on the status "requested" (Trip::moveTo()): the changed rows decide the winner. It runs
+     * last in the transaction, because Postgres makes a parallel update of the same row wait until this transaction ends.
      *
      * @throws TripNoLongerAvailableException
      */
     private function writeTheMatch(User $driver, Trip $trip): void
     {
-        $match = [
-            'status' => TripStatus::Matched,
+        $matched = $trip->moveTo(TripStatus::Matched, [
             'driver_id' => $driver->id,
             'matched_at' => now(),
-        ];
-
-        $matched = Trip::query()
-            ->whereKey($trip->id)
-            ->status(TripStatus::Requested)
-            ->update($match) === 1;
+        ]);
 
         if (! $matched) {
             throw new TripNoLongerAvailableException;
         }
-
-        $trip->fill($match)->syncOriginal();
     }
 }

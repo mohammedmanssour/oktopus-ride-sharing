@@ -14,6 +14,7 @@ use Mockery;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
+use Modules\Shared\Support\Money;
 use Modules\Trips\Actions\CancelTripNoDriverAccepted;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Events\TripRequested;
@@ -27,6 +28,7 @@ use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
 use Modules\Users\Tests\Support\StartsNextRequest;
+use Money\Currency;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -84,6 +86,11 @@ class TripsControllerTest extends TestCase
             ],
             'estimate_is_approximate' => false,
             'matched_at' => null,
+            'departed_at' => null,
+            'picked_up_at' => null,
+            'completed_at' => null,
+            'final_fare' => null,
+            'cancelled_at' => null,
             'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
@@ -164,6 +171,11 @@ class TripsControllerTest extends TestCase
             ],
             'estimate_is_approximate' => true,
             'matched_at' => null,
+            'departed_at' => null,
+            'picked_up_at' => null,
+            'completed_at' => null,
+            'final_fare' => null,
+            'cancelled_at' => null,
             'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
         ]]);
@@ -395,6 +407,31 @@ class TripsControllerTest extends TestCase
     }
 
     #[Test]
+    public function the_rider_views_their_completed_trip_with_the_time_of_each_move_and_the_final_fare(): void
+    {
+        $rider = User::factory()->create();
+        $trip = Trip::factory()->for($rider, 'rider')->completed()->create([
+            'departed_at' => '2027-03-10 09:40:00',
+            'picked_up_at' => '2027-03-10 09:45:00',
+            'final_fare' => Money::fromInt(3719, new Currency('AED')),
+        ]);
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.departed_at', '2027-03-10T09:40:00.000000Z')
+            ->assertJsonPath('data.picked_up_at', '2027-03-10T09:45:00.000000Z')
+            ->assertJsonPath('data.completed_at', '2027-03-10T10:00:00.000000Z')
+            ->assertJsonPath('data.final_fare', [
+                'raw' => '3719',
+                'decimal' => 37.19,
+                'currency' => 'AED',
+                'formatted' => "AED\u{00A0}37.19",
+            ])
+            ->assertJsonPath('data.cancelled_at', null);
+    }
+
+    #[Test]
     public function a_trip_no_driver_accepted_shows_the_reason_and_the_rider_can_request_a_new_trip(): void
     {
         $rider = $this->riderWithPaymentMethod();
@@ -406,6 +443,7 @@ class TripsControllerTest extends TestCase
             ->getJson(route('trips.show', $trip))
             ->assertOk()
             ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.cancelled_at', '2027-03-10T10:00:00.000000Z')
             ->assertJsonPath('data.cancellation_reason', [
                 'code' => 'no_driver_accepted',
                 'message' => 'No driver accepted your trip. Try again later.',

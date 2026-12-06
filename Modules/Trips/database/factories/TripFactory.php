@@ -69,19 +69,38 @@ class TripFactory extends Factory
         ]);
     }
 
+    /**
+     * A matched trip whose driver left for the pickup point.
+     */
     public function enRoute(): static
     {
-        return $this->state(['status' => TripStatus::EnRoute]);
+        return $this->matched()->state([
+            'status' => TripStatus::EnRoute,
+            'departed_at' => now(),
+        ]);
     }
 
+    /**
+     * A trip whose rider got in.
+     */
     public function inProgress(): static
     {
-        return $this->state(['status' => TripStatus::InProgress]);
+        return $this->enRoute()->state([
+            'status' => TripStatus::InProgress,
+            'picked_up_at' => now(),
+        ]);
     }
 
+    /**
+     * A trip that ended, with its final fare.
+     */
     public function completed(): static
     {
-        return $this->state(['status' => TripStatus::Completed]);
+        return $this->inProgress()->state([
+            'status' => TripStatus::Completed,
+            'completed_at' => now(),
+            'final_fare' => fn (array $attributes): Money => Money::fromInt(fake()->numberBetween(1000, 5000), new Currency($attributes['currency'])),
+        ]);
     }
 
     /**

@@ -7,10 +7,12 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Casts\Money as MoneyCast;
+use Modules\Shared\Casts\NullableMoney as NullableMoneyCast;
 use Modules\Shared\Casts\Point as PointCast;
 use Modules\Shared\Support\Money;
 use Modules\Shared\Support\Point;
@@ -40,6 +42,10 @@ use Modules\Users\Models\User;
  * @property ?Carbon $matched_at when a driver accepted the trip; null until the match
  * @property ?Carbon $cancelled_at when the trip was cancelled; null until the cancel
  * @property ?TripCancellationReason $cancellation_reason why the trip was cancelled; null until the cancel
+ * @property ?Carbon $departed_at when the driver left for the pickup point; null until the departure
+ * @property ?Carbon $picked_up_at when the rider got in; null until the pickup
+ * @property ?Carbon $completed_at when the trip ended; null until the completion
+ * @property ?Money $final_fare the fare from the trip's distance and the time from pickup to completion; null until the completion
  * @property ?Carbon $created_at
  * @property ?Carbon $updated_at
  * @property-read User $rider
@@ -88,6 +94,10 @@ class Trip extends Model
         'matched_at',
         'cancelled_at',
         'cancellation_reason',
+        'departed_at',
+        'picked_up_at',
+        'completed_at',
+        'final_fare',
     ];
 
     /**
@@ -106,6 +116,10 @@ class Trip extends Model
             'matched_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'cancellation_reason' => TripCancellationReason::class,
+            'departed_at' => 'datetime',
+            'picked_up_at' => 'datetime',
+            'completed_at' => 'datetime',
+            'final_fare' => NullableMoneyCast::class.':currency',
         ];
     }
 
@@ -163,6 +177,49 @@ class Trip extends Model
     protected function open(Builder $query): void
     {
         $query->whereIn('status', TripStatus::open());
+    }
+
+    /**
+     * Moves the trip to the target status with one conditional update on the status it was loaded with,
+     * and sets the given columns with it. The move must be in the table of TripStatus::canMoveTo().
+     *
+     * When the update changes the row, the loaded trip takes the same values, updated_at too. When a parallel change
+     * moved the row first, the update changes nothing, and the loaded trip stays as it was.
+     *
+     * @param  array<string, mixed>  $values  the columns that change with the status, such as the time of the move
+     * @return bool whether this call moved the trip: false when the table forbids the move, or when a parallel change won
+     */
+    public function moveTo(TripStatus $target, array $values = []): bool
+    {
+        if (! $this->status->canMoveTo($target)) {
+            return false;
+        }
+
+        $move = ['status' => $target, ...$values];
+        $updatedAt = $this->freshTimestamp();
+
+        $moved = self::query()
+            ->whereKey($this->id)
+            ->status($this->status)
+            ->update([...$this->castForUpdate($move), $this->getUpdatedAtColumn() => $updatedAt]) === 1;
+
+        if ($moved) {
+            $this->fill($move)->setUpdatedAt($updatedAt)->syncOriginal();
+        }
+
+        return $moved;
+    }
+
+    /**
+     * The values as the columns store them, through the casts, because a query update skips the casts.
+     * A copy of the trip sets them, so the Money cast checks each amount against the trip's currency.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function castForUpdate(array $values): array
+    {
+        return Arr::only($this->replicate()->fill($values)->getAttributes(), array_keys($values));
     }
 
     public function isRequested(): bool

@@ -21,6 +21,30 @@ enum TripStatus: string
         return [self::Requested, self::Matched, self::EnRoute, self::InProgress];
     }
 
+    /**
+     * The allowed moves, the one table every trip change follows: requested → matched or cancelled;
+     * matched → en route or cancelled; en route → in progress or cancelled; in progress → completed.
+     * A completed or cancelled trip moves no more. Staying in the same status is not a move.
+     */
+    public function canMoveTo(self $target): bool
+    {
+        return in_array($target, match ($this) {
+            self::Requested => [self::Matched, self::Cancelled],
+            self::Matched => [self::EnRoute, self::Cancelled],
+            self::EnRoute => [self::InProgress, self::Cancelled],
+            self::InProgress => [self::Completed],
+            self::Completed, self::Cancelled => [],
+        }, true);
+    }
+
+    /**
+     * The status in words, for messages: "en route", not "en_route".
+     */
+    public function label(): string
+    {
+        return str_replace('_', ' ', $this->value);
+    }
+
     public function isOpen(): bool
     {
         return in_array($this, self::open(), true);

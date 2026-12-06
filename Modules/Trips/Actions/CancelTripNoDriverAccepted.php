@@ -12,7 +12,7 @@ use Modules\Trips\Models\Trip;
  * Cancels a requested trip that no driver accepted during the search for drivers, with the reason no_driver_accepted.
  *
  * A trip that is not requested, such as one already cancelled, is left as it is. The cancel is one
- * conditional update on the status "requested", so a trip a driver accepted in the meantime stays matched.
+ * conditional update on the status "requested" (Trip::moveTo()), so a trip a driver accepted in the meantime stays matched.
  */
 class CancelTripNoDriverAccepted
 {
@@ -28,21 +28,9 @@ class CancelTripNoDriverAccepted
             return false;
         }
 
-        $cancellation = [
-            'status' => TripStatus::Cancelled,
+        return $trip->moveTo(TripStatus::Cancelled, [
             'cancelled_at' => now(),
             'cancellation_reason' => TripCancellationReason::NoDriverAccepted,
-        ];
-
-        $cancelled = Trip::query()
-            ->whereKey($trip->id)
-            ->status(TripStatus::Requested)
-            ->update($cancellation) === 1;
-
-        if ($cancelled) {
-            $trip->fill($cancellation)->syncOriginal();
-        }
-
-        return $cancelled;
+        ]);
     }
 }

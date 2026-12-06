@@ -82,7 +82,7 @@ class RequestTrip
                 'distance_metres' => $metres,
                 'predicted_seconds' => $seconds,
                 'currency' => $tariff->currency,
-                'estimate' => EstimateTrip::make()->handle($tariff, $metres, $seconds),
+                'estimate' => CalculateFare::make()->handle($tariff, $metres, $seconds),
                 'estimate_is_approximate' => $isApproximate,
                 'status' => TripStatus::Requested,
             ]);
