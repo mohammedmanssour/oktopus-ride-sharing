@@ -156,6 +156,20 @@ _Avoid_: Driving distance, route length
 The time the maps provider expects the drive from the pickup point to the drop-off point to take, in seconds.
 _Avoid_: ETA, travel time
 
+## Billing
+
+**Payment provider**:
+An outside service that keeps riders' cards and moves money: Stripe.
+_Avoid_: Payment gateway, PSP
+
+**Payment method**:
+A card a rider saved to pay for trips. The payment provider keeps the card; the app keeps only its brand, last four digits and expiry.
+_Avoid_: Card (for the saved one), wallet
+
+**Default payment method**:
+The payment method the app charges for a rider's trips. A rider with a payment method always has exactly one default, and it cannot be removed.
+_Avoid_: Primary card, main card
+
 ## Audit
 
 **Admin action**:

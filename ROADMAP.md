@@ -293,16 +293,28 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Billing, with Trips. Features: F50, F51, F63, F36 (first half).
 - Depends on: 10.
 - Build:
-  - A payment interface in Billing. Two adapters: Stripe, and a fake for development and tests. Configuration chooses one.
-  - A rider adds a payment method with a token from the payment provider.
-  - A rider lists their payment methods and removes one.
-  - The Billing contract answers one question for Trips: may this rider request a trip? For now: the rider has a payment method.
+  - A payment provider interface in Billing (`Contracts/PaymentProvider`), reached through the `Billing` facade (ADR 0008). Two adapters: Stripe through Laravel Cashier, and a fake for development and tests. Configuration chooses one (`billing.payments.provider`); the fake is the default in tests and in `.env.example`, Stripe when nothing is set.
+  - A billing profile for each rider (`billing_profiles`): Cashier's billable model, with the provider, the provider's customer reference, Cashier's `pm_type` and `pm_last_four`, and the default payment method.
+  - A rider adds a payment method through a SetupIntent: `POST /payment-methods` creates the billing profile and the provider's customer when needed, and returns the `client_secret`. The user app finishes the SetupIntent with the provider's SDK.
+  - The `payment_method.attached` webhook, through Cashier's webhook route, saves the payment method. `payment_method.detached` removes it.
+  - A rider lists their payment methods (`GET /payment-methods`, newest first, each with `is_default`), makes one the default (`PUT /payment-methods/{payment-method}`, no body), and removes one that is not the default (`DELETE /payment-methods/{payment-method}`).
+  - A Billing Action answers one question for Trips: may this rider request a trip? For now: the rider has a default payment method. Trips calls it directly.
   - Trips refuses a trip request when the answer is no.
 - Rules:
-  - The app never receives or stores a card number. A request body that holds a card number is refused, and the number does not reach a log.
-  - The app stores only the provider's reference and safe display data, such as the brand and the last four digits.
-  - The full test suite runs with the fake. It needs no provider account.
-- Done when: a rider without a payment method gets a clear error on a trip request.
+  - The card goes from the user app straight to the payment provider. No route of the app takes card data.
+  - The app stores only the provider's reference and safe display data: the brand, the last four digits, and the expiry month and year.
+  - The payment method routes are in the `user-app` group. Another rider's payment method gets "not found".
+  - Decided (open point 7): the first payment method a rider adds becomes the default. The rider changes it with the `PUT` route. The app sets the default at the provider first, then in the billing profile; when the provider fails, nothing changes (503). When the two disagree, the billing profile wins.
+  - Decided (open point 11): the default cannot be removed (409, "Choose another default payment method first."). A rider who has added a payment method always keeps one.
+  - A removal detaches the card at the provider first, then soft-deletes the row. When the provider fails, nothing changes (503).
+  - A detach the app did not start (from the provider's dashboard) soft-deletes the row. When it was the default, the newest payment method left becomes the default; when none is left, the rider has no default.
+  - Each webhook handler is safe to run twice: `attached` creates or updates the row by its provider reference; `detached` changes only a row that is not removed yet. The handlers run in the request. Step 22 adds "exactly once".
+  - A payment method shows only after its webhook arrives. The server does not wait for it.
+  - The trip request checks the open trip, then the payment method, then calls the maps provider. A rider without a default payment method gets 422, "Add a payment method before you request a trip."
+  - Any expired card counts as a payment method. A charge that fails is for step 20.
+  - The fake saves a test card at once when it starts a setup, through the same Billing Action as the webhook handler.
+  - The full test suite runs with the fake. It needs no provider account. Stripe adapter tests mock the Stripe client with recorded responses; webhook handler tests send signed recorded payloads. No test calls the real Stripe API.
+- Done when: a rider without a payment method gets a clear error on a trip request; the default payment method cannot be removed; an `attached` webhook sent twice leaves one payment method.
 
 #### Step 15: A driver accepts a trip
 
@@ -425,9 +437,9 @@ Two rules apply from the first step of this phase.
 - Module: Billing, with Trips. Features: F57, F58, F59, F36 (second half).
 - Depends on: 21.
 - Build:
-  - A webhook route for the payment provider. It verifies the signature on the raw body, stores the event id, answers at once, and processes the event in a background job.
+  - The webhook route from step 14 (Cashier's, which verifies the signature on the raw body) now stores the event id, answers at once, and processes the event in a background job.
   - A failed capture marks the trip as unpaid, emails the rider, and publishes `trip unpaid`.
-  - The question "may this rider request a trip?" now has two rules: the rider has a payment method, and the rider has no unpaid trip.
+  - The question "may this rider request a trip?" now has two rules: the rider has a default payment method, and the rider has no unpaid trip.
   - A rider pays an unpaid trip with one of their payment methods. A successful payment publishes `trip paid`.
 - Rules:
   - A request with a bad or missing signature is refused and changes nothing.
@@ -588,8 +600,8 @@ The table gives the step for each feature. User registration and user login come
 
 | # | Feature | Step |
 |---|---|---|
-| F50 | Rider can add a payment method with a token from the payment provider. The app never receives or stores a card number. | 14 |
-| F51 | Rider can list their payment methods and remove one. | 14 |
+| F50 | Rider can add a payment method through the payment provider's setup flow. The card goes straight to the provider; the app never receives or stores a card number. | 14 |
+| F51 | Rider can list their payment methods, choose the default, and remove one that is not the default. | 14 |
 | F52 | System places a hold for the estimate on the rider's payment method when a driver accepts. When the hold fails, the trip stays requested and the driver receives a clear error. | 20 |
 | F53 | System captures the final fare when a trip completes. When the final fare is above the hold, the system captures the hold and charges the difference. | 20, 21 |
 | F54 | System releases the hold when a trip is cancelled. | 20, 21 |
@@ -626,11 +638,11 @@ The feature list does not decide these points. Each point is decided in the name
 | 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance. The fallback is decided in 12: the straight-line distance. | 11, 12 |
 | 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
 | 6 | A user with both roles who accepts their own trip. | 15 |
-| 7 | Which payment method the app uses when a rider has several. | 19 |
+| 7 | Which payment method the app uses when a rider has several. Decided in 14: the rider's default payment method. | 14 |
 | 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. | 17, 26 |
 | 9 | The names of the payment statuses of a trip. | 19 |
 | 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
-| 11 | A rider who removes their last payment method during a trip. | 14, 20 |
+| 11 | A rider who removes their last payment method during a trip. Decided in 14: the default payment method cannot be removed, so a rider who has added one always keeps one, during a trip or not. | 14 |
 | 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
