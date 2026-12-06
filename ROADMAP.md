@@ -212,7 +212,7 @@ The template supplies user registration and user login. This phase adds what the
   - The trip stores its tariff, its straight-line distance in metres, and its estimate.
   - The rider views their trip. A driver views a requested trip on the driver app.
 - Rules:
-  - A rider requests a trip on the user app only. Every user is a rider.
+  - A rider requests and views a trip on the user app only: the trip routes check `channel:user-app` (ADR 0001). A driver-app or admin-panel credential is refused. Every user is a rider.
   - The app refuses a trip shorter than 100 metres or longer than 200 kilometres. The distance is rounded half-up to whole metres; 100 metres and 200,000 metres are accepted.
   - Trips reads the city's current tariff. The city chooses the tariff only: the app does not check that the points are inside the city.
   - A rider has one open trip at most. A partial unique index enforces it. Two parallel requests give one trip and one clear conflict error.

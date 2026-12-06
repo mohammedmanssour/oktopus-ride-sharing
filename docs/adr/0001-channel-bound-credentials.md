@@ -12,4 +12,4 @@ The user app, admin panel and driver app each have their own login. To make that
 - A token with the `*` ability passes every `tokenCan()` check, so no login may issue one. User-app tokens use the `user-app` ability, and existing `*` tokens are migrated to it.
 - Sanctum gives session requests a `TransientToken` whose `can()` is always true, so the channel check must read the session key for session requests, not `tokenCan()`.
 - One browser session holds one channel. When the user app and admin panel share a cookie domain, logging in to one replaces the other's session.
-- User-app routes are not channel-guarded; only admin-panel and driver-app routes are.
+- User-app routes are not channel-guarded, except the trip routes (step 10): they add `channel:user-app`, so a driver-app or admin-panel credential cannot request or view a trip as a rider. Admin-panel and driver-app routes are always guarded.
