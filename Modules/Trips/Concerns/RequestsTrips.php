@@ -3,8 +3,6 @@
 namespace Modules\Trips\Concerns;
 
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Models\Trip;
 
 /**
@@ -21,17 +19,10 @@ trait RequestsTrips
     }
 
     /**
-     * The rider's open trip. A rider has one at most: the partial unique index enforces it.
-     *
-     * @return HasOne<Trip, $this>
+     * Whether the rider has an open trip. A rider has one at most: the partial unique index enforces it.
      */
-    public function openTrip(): HasOne
-    {
-        return $this->hasOne(Trip::class, 'rider_id')->whereIn('status', TripStatus::open());
-    }
-
     public function hasOpenTrip(): bool
     {
-        return $this->openTrip()->exists();
+        return $this->trips->contains(fn (Trip $trip): bool => $trip->status->isOpen());
     }
 }

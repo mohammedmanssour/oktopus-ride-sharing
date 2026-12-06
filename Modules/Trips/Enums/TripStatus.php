@@ -20,4 +20,9 @@ enum TripStatus: string
     {
         return [self::Requested, self::Matched, self::EnRoute, self::InProgress];
     }
+
+    public function isOpen(): bool
+    {
+        return in_array($this, self::open(), true);
+    }
 }
