@@ -368,17 +368,24 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Trips. Features: F40, F41, F42 (completion), F49.
 - Depends on: 16.
 - Build:
-  - The driver marks the trip as departed, as picked up, and as completed.
+  - The driver marks the trip as departed, as picked up, and as completed: `POST /api/driver/trips/{trip}/departure` (`TripDeparturesController@store`), `POST /api/driver/trips/{trip}/pickup` (`TripPickupsController@store`) and `POST /api/driver/trips/{trip}/completion` (`TripCompletionsController@store`). No body. Each one answers 200 with the trip.
+  - The trip stores `departed_at`, `picked_up_at`, `completed_at` and `final_fare`. The trip response shows them, and `cancelled_at`.
+  - `EstimateTrip` becomes `CalculateFare`. The estimate and the final fare both use it.
   - The allowed path: requested → matched → en route → in progress → completed. Cancelled is possible from requested, matched, or en route.
   - The final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, each product rounded half-up to whole minor units.
   - Completion releases the driver to online.
 - Rules:
-  - One table of allowed moves is the single source. Every other move gives a business error. Each forbidden move has a test.
-  - Only the driver of the trip can move it.
-  - The metres are the trip's distance from the request. The seconds count from pickup to completion.
-  - The trip stores the time of each move.
-  - The completion and the driver release are in one transaction.
-  - Two parallel "completed" calls complete the trip once.
+  - One table of allowed moves is the single source: `TripStatus::canMoveTo()`. The match and the no-driver cancel use it too. Every other move gives a business error. Each forbidden move has a test.
+  - Each move is one conditional update on the status it moves from.
+  - Only the driver of the trip can move it. Any other user gets 404, the same as a trip that does not exist.
+  - A forbidden move gets 409, "This trip cannot move to {status} now." The match keeps its 404 and "This trip is no longer available." (step 16).
+  - The three move routes use `driver-app` only, not `active-driver`. Reason: a licence that expires during a trip must not leave the trip open and the driver busy.
+  - Decided (open point 8, the fare half): the final fare uses the trip's tariff from the request, not the city's current tariff.
+  - Decided (open point 16): the metres are always the trip's distance from the request (`distance_metres`), also for an approximate estimate. No new measure at completion. The seconds count from pickup to completion, so the final fare of an approximate trip has a per-minute part.
+  - The trip stores the time of each move, from the app clock. The seconds are whole seconds between `picked_up_at` and `completed_at`.
+  - The completion and the driver release are in one transaction. The driver release comes first and the trip update comes last, as in step 16.
+  - Two parallel "completed" calls complete the trip once. The loser gets 409.
+  - No event and no notification in this step. Step 19 adds what the charge needs.
 - Done when: a trip cannot go from requested to completed in one call; the final fare tests cover the minimum fare and the half-minor-unit cases.
 
 #### Step 18: Cancellation and access
@@ -657,7 +664,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 5 | A requested trip that no driver accepts. The feature list gives it no expiry. Decided in 15: when no driver accepts within 5 minutes, the app cancels the trip. | 10, 15 |
 | 6 | A user with both roles who accepts their own trip. Decided in 15: refused (409). | 15 |
 | 7 | Which payment method the app uses when a rider has several. Decided in 14: the rider's default payment method. | 14 |
-| 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. | 17, 26 |
+| 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. Decided in 17 for the fares: the trip's tariff from the request. The platform fee is decided in 26. | 17, 26 |
 | 9 | The names of the payment statuses of a trip. | 19 |
 | 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
 | 11 | A rider who removes their last payment method during a trip. Decided in 14: the default payment method cannot be removed, so a rider who has added one always keeps one, during a trip or not. | 14 |
@@ -665,7 +672,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
 | 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). Decided in 15: a database notification to nearby drivers (ADR 0009). | 15 |
-| 16 | The distance of the final fare for a trip with an approximate estimate: the straight-line distance from the request, or a new measure at completion. | 17 |
+| 16 | The distance of the final fare for a trip with an approximate estimate: the straight-line distance from the request, or a new measure at completion. Decided in 17: the straight-line distance from the request. | 17 |
 | 17 | A busy driver who requests a trip as a rider. | 18 |
 
 ## 6. Out of scope

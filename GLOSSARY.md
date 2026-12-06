@@ -128,6 +128,22 @@ _Avoid_: Destination, address
 The step a trip is in: requested, matched, en route, in progress, completed or cancelled.
 _Avoid_: Trip state, phase
 
+**Departure**:
+The driver starts to drive to the pickup point. The trip becomes en route.
+_Avoid_: Start, dispatch
+
+**En route**:
+The trip status between the departure and the pickup: the driver is on the way to the pickup point, without the rider.
+_Avoid_: On the way (for the drive with the rider)
+
+**Pickup**:
+The rider gets into the car at the pickup point. The trip becomes in progress. Not the same as the pickup point, which is a place.
+_Avoid_: Boarding, start of ride
+
+**Completion**:
+The rider gets out at the end of the trip. The trip becomes completed and the driver is online again.
+_Avoid_: Drop-off (for the move), finish, end
+
 **Open trip**:
 A trip that is not completed or cancelled. A rider has one open trip at most.
 _Avoid_: Active trip
@@ -143,6 +159,10 @@ _Avoid_: Assignment, dispatch, booking
 **Estimate**:
 The fare given to the rider when they request a trip. It never changes after that.
 _Avoid_: Quote, price
+
+**Final fare**:
+The fare calculated at completion, with the tariff of the trip, the trip's distance from the request, and the time from the pickup to the completion. The rider pays it.
+_Avoid_: Actual fare, total, charge
 
 **Approximate estimate**:
 An estimate from the straight-line distance alone, because the maps provider gave no journey. The rider can still request the trip.
