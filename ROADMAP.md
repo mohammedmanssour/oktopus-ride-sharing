@@ -220,7 +220,7 @@ The template supplies user registration and user login. This phase adds what the
   - The estimate never changes after the request.
   - Coordinates are validated: latitude from -90 to 90, longitude from -180 to 180.
   - Haversine uses the mean Earth radius, 6,371,000 metres. Haversine tests use pairs of points with a known distance, within 1 metre.
-  - The rider of a trip views it at any status. Any driver who passes `active-driver` views it while it is requested, without the rider's identity. Any other user gets "not found".
+  - The rider of a trip views it on the user app at any status; another user's trip gets "not found". Any driver who passes `active-driver` views a trip on the driver app while it is requested, whatever their driver status, without the rider's identity; a trip at any other status gets "not found". A credential refused by `driver-app` or `active-driver` gets 403.
   - A requested trip has no expiry. Step 15 decides open point 5.
   - Nothing yet tells a driver that a trip is requested (open point 15).
 - Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused; two parallel requests from one rider leave one trip.

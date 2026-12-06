@@ -2,6 +2,8 @@
 
 namespace Modules\Trips\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -110,6 +112,17 @@ class Trip extends Model
     public function tariff(): BelongsTo
     {
         return $this->belongsTo(Tariff::class);
+    }
+
+    /**
+     * Only trips at the given status.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function status(Builder $query, TripStatus $status): void
+    {
+        $query->where('status', $status);
     }
 
     public static function transformer(): TripTransformer

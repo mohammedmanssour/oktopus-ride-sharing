@@ -13,6 +13,7 @@ class RouteServiceProvider extends ServiceProvider
     public function map(): void
     {
         $this->mapApiRoutes();
+        $this->mapDriverApiRoutes();
     }
 
     /**
@@ -21,5 +22,16 @@ class RouteServiceProvider extends ServiceProvider
     protected function mapApiRoutes(): void
     {
         Route::middleware('api')->prefix('api')->group(module_path('Trips', 'routes/api.php'));
+    }
+
+    /**
+     * Define the driver app's "api" routes, under /api/driver.
+     */
+    protected function mapDriverApiRoutes(): void
+    {
+        Route::middleware('api')
+            ->prefix('api/driver')
+            ->name('driver.')
+            ->group(module_path('Trips', 'routes/driver.api.php'));
     }
 }
