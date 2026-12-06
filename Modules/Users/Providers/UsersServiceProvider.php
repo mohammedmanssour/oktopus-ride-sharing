@@ -36,6 +36,7 @@ class UsersServiceProvider extends ServiceProvider
         $this->registerMiddlewareAliases();
         $this->registerAdminPanelMiddlewareGroup();
         $this->registerDriverAppMiddlewareGroup();
+        $this->registerUserAppMiddlewareGroup();
         Request::mixin(new RequestMixin);
         $this->mergeConfigFrom(module_path($this->moduleName, 'config/config.php'), $this->moduleNameLower);
         $this->loadMigrationsFrom(module_path($this->moduleName, 'database/migrations'));
@@ -89,6 +90,18 @@ class UsersServiceProvider extends ServiceProvider
             'auth:sanctum',
             'channel:'.Channel::DriverApp->value,
             'role:'.Role::Driver->value.',sanctum',
+        ]);
+    }
+
+    /**
+     * A user-app route that a driver-app or admin-panel credential must not reach needs both: a credential,
+     * issued for the user app. Every user is a rider, so no role. Most user-app routes need only `auth:sanctum` (ADR 0001).
+     */
+    protected function registerUserAppMiddlewareGroup(): void
+    {
+        $this->app->make(Router::class)->middlewareGroup(Channel::UserApp->value, [
+            'auth:sanctum',
+            'channel:'.Channel::UserApp->value,
         ]);
     }
 }

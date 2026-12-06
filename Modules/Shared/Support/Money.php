@@ -12,7 +12,18 @@ use Money\Parser\DecimalMoneyParser;
 use NumberFormatter;
 
 /**
+ * A forwarded call takes a shared Money where the library takes its own money, and gives back a shared Money
+ * where the library gives back its own money.
+ *
  * @mixin PHPMoney
+ *
+ * @method static add(PHPMoney|self ...$addends)
+ * @method static subtract(PHPMoney|self ...$subtrahends)
+ * @method bool equals(PHPMoney|self $other)
+ * @method bool lessThan(PHPMoney|self $other)
+ * @method bool greaterThan(PHPMoney|self $other)
+ * @method static max(PHPMoney|self $first, PHPMoney|self ...$collection) static in the library: pass every value
+ * @method static min(PHPMoney|self $first, PHPMoney|self ...$collection) static in the library: pass every value
  */
 class Money
 {
@@ -119,8 +130,16 @@ class Money
         );
     }
 
+    /**
+     * Forwards the call to the wrapped money. A shared Money argument is passed as the money it wraps,
+     * and a money result comes back as a shared Money, so `$fare->add($otherFare)` is a shared Money.
+     */
     public function __call($method, $args)
     {
-        return $this->forwardDecoratedCallTo($this->money, $method, $args);
+        $args = array_map(fn (mixed $arg): mixed => $arg instanceof self ? $arg->money : $arg, $args);
+
+        $result = $this->forwardCallTo($this->money, $method, $args);
+
+        return $result instanceof PHPMoney ? static::fromMoney($result) : $result;
     }
 }

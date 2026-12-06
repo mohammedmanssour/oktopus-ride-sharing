@@ -1,0 +1,124 @@
+<?php
+
+namespace Modules\Trips\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+use Modules\Cities\Models\City;
+use Modules\Cities\Models\Tariff;
+use Modules\Shared\Casts\Money as MoneyCast;
+use Modules\Shared\Casts\Point as PointCast;
+use Modules\Shared\Support\Money;
+use Modules\Shared\Support\Point;
+use Modules\Trips\database\factories\TripFactory;
+use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Transformers\TripTransformer;
+use Modules\Users\Models\User;
+
+/**
+ * A ride a rider asks for, from a pickup point to a drop-off point. It keeps the tariff it was
+ * priced with (ADR 0003), so its estimate never changes after the request.
+ *
+ * @property int $id
+ * @property int $rider_id
+ * @property int $city_id
+ * @property int $tariff_id
+ * @property Point $pickup
+ * @property Point $dropoff
+ * @property int $distance_metres the straight-line distance, in whole metres
+ * @property string $currency the tariff's currency
+ * @property Money $estimate
+ * @property TripStatus $status
+ * @property ?Carbon $created_at
+ * @property ?Carbon $updated_at
+ * @property-read User $rider
+ * @property-read City $city
+ * @property-read Tariff $tariff
+ */
+class Trip extends Model
+{
+    /** @use HasFactory<TripFactory> */
+    use HasFactory;
+
+    /**
+     * One open trip per rider.
+     */
+    public const string OpenRiderIndex = 'trips_open_rider_unique';
+
+    /**
+     * The shortest straight-line distance a rider may request.
+     */
+    public const int MinimumDistanceMetres = 100;
+
+    /**
+     * The longest straight-line distance a rider may request.
+     */
+    public const int MaximumDistanceMetres = 200_000;
+
+    /**
+     * The currency comes before the estimate, so the Money cast checks the estimate against it.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'rider_id',
+        'city_id',
+        'tariff_id',
+        'pickup',
+        'dropoff',
+        'distance_metres',
+        'currency',
+        'estimate',
+        'status',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'pickup' => PointCast::class,
+            'dropoff' => PointCast::class,
+            'distance_metres' => 'integer',
+            'estimate' => MoneyCast::class.':currency',
+            'status' => TripStatus::class,
+        ];
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function rider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rider_id');
+    }
+
+    /**
+     * @return BelongsTo<City, $this>
+     */
+    public function city(): BelongsTo
+    {
+        return $this->belongsTo(City::class);
+    }
+
+    /**
+     * @return BelongsTo<Tariff, $this>
+     */
+    public function tariff(): BelongsTo
+    {
+        return $this->belongsTo(Tariff::class);
+    }
+
+    public static function transformer(): TripTransformer
+    {
+        return new TripTransformer;
+    }
+
+    protected static function newFactory(): TripFactory
+    {
+        return TripFactory::new();
+    }
+}

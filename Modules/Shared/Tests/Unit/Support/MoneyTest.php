@@ -57,6 +57,32 @@ class MoneyTest extends TestCase
     }
 
     #[Test]
+    public function a_forwarded_call_takes_shared_money_as_its_argument_and_gives_back_shared_money(): void
+    {
+        $usd = new Currency('USD');
+        $five = Money::fromInt(500, $usd);
+        $two = Money::fromInt(200, $usd);
+
+        $sum = $five->add($two);
+        $this->assertInstanceOf(Money::class, $sum);
+        $this->assertSame('700', $sum->getAmount());
+        $this->assertTrue($two->lessThan($five));
+    }
+
+    #[Test]
+    public function max_gives_back_shared_money_whichever_value_wins(): void
+    {
+        $usd = new Currency('USD');
+        $five = Money::fromInt(500, $usd);
+        $two = Money::fromInt(200, $usd);
+
+        $this->assertInstanceOf(Money::class, $two->max($two, $five));
+        $this->assertSame('500', $two->max($two, $five)->getAmount());
+        $this->assertInstanceOf(Money::class, $five->max($five, $two));
+        $this->assertSame('500', $five->max($five, $two)->getAmount());
+    }
+
+    #[Test]
     public function it_formats_money()
     {
         $this->assertEquals(

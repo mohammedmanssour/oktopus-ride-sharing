@@ -35,6 +35,28 @@ class TariffFactory extends Factory
     }
 
     /**
+     * The fares in minor units, in the tariff's currency. The per-minute fare stays random.
+     */
+    public function fares(int $baseFare, int $perKmFare, int $minimumFare): static
+    {
+        return $this->state([
+            'base_fare' => fn (array $attributes): Money => $this->money($baseFare, $attributes),
+            'per_km_fare' => fn (array $attributes): Money => $this->money($perKmFare, $attributes),
+            'minimum_fare' => fn (array $attributes): Money => $this->money($minimumFare, $attributes),
+        ]);
+    }
+
+    /**
+     * Makes the tariff its city's current tariff.
+     */
+    public function current(): static
+    {
+        return $this->afterCreating(function (Tariff $tariff): void {
+            $tariff->city->currentTariff()->associate($tariff)->save();
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      */
     private function money(int $minorUnits, array $attributes): Money

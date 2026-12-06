@@ -13,7 +13,7 @@ class CityTransformer extends TransformerAbstract
     /**
      * @var list<string>
      */
-    protected array $defaultIncludes = ['current_tariff'];
+    protected array $availableIncludes = ['current_tariff'];
 
     /**
      * @return array{id: int, name: string, created_at: ?Carbon}

@@ -50,3 +50,6 @@ Route::middleware('driver-app')->group(function () {
 ```
 
 The driver login (`POST api/driver/login`) is the one driver route outside the group.
+
+## Guarded user-app routes use the user-app group
+A user-app route in `Modules/{Module}/routes/api.php` that a driver-app or admin-panel credential must not reach goes inside the `user-app` middleware group. The group holds `auth:sanctum` and `channel:user-app` and has no role, because every user is a rider. It is registered once in `UsersServiceProvider` (see docs/adr/0001-channel-bound-credentials.md). Use the group, not the two middlewares one by one: `Route::middleware('user-app')->group(...)`. Other user-app routes need only `auth:sanctum`.

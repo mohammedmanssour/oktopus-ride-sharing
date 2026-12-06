@@ -1,0 +1,230 @@
+<?php
+
+namespace Modules\Trips\Tests\Unit\Actions;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Modules\Cities\Models\City;
+use Modules\Cities\Models\Tariff;
+use Modules\Trips\Actions\RequestTrip;
+use Modules\Trips\Data\TripRequestData;
+use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Exceptions\OpenTripExistsException;
+use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
+use Modules\Trips\Models\Trip;
+use Modules\Trips\Support\Distance;
+use Modules\Users\Models\User;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
+use Tests\TestCase;
+use Throwable;
+
+class RequestTripTest extends TestCase
+{
+    use RefreshDatabase;
+
+    #[Test]
+    public function it_stores_one_requested_trip_priced_with_the_citys_current_tariff(): void
+    {
+        $rider = User::factory()->create();
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create()->city;
+
+        $trip = RequestTrip::make()->handle($rider, $this->tripRequest($city, metres: 12_345));
+
+        $this->assertModelIs($trip, Trip::query()->sole());
+        $trip->refresh();
+        $this->assertSame($rider->id, $trip->rider_id);
+        $this->assertSame($city->id, $trip->city_id);
+        $this->assertSame($city->current_tariff_id, $trip->tariff_id);
+        $this->assertSame(TripStatus::Requested, $trip->status);
+        $this->assertSame(12_345, $trip->distance_metres);
+        $this->assertSame('AED', $trip->currency);
+        $this->assertSame('2969', $trip->estimate->getAmount());
+        $this->assertSame(0.0, $trip->pickup->latitude);
+        $this->assertSame(0.0, $trip->pickup->longitude);
+        $this->assertSame(0.1110213, $trip->dropoff->latitude);
+        $this->assertSame(0.0, $trip->dropoff->longitude);
+    }
+
+    #[Test]
+    #[TestWith([100])]
+    #[TestWith([200_000])]
+    public function the_distance_limits_are_accepted(int $metres): void
+    {
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres));
+
+        $this->assertSame($metres, $trip->refresh()->distance_metres);
+    }
+
+    #[Test]
+    #[TestWith([50])]
+    #[TestWith([99])]
+    #[TestWith([200_001])]
+    public function a_trip_shorter_than_100_metres_or_longer_than_200_kilometres_is_refused_and_writes_no_row(int $metres): void
+    {
+        $this->assertRefused(
+            TripDistanceOutOfRangeException::class,
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), $metres)),
+        );
+
+        $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function points_outside_the_city_are_accepted(): void
+    {
+        $dubai = City::factory()->create(['name' => 'Dubai']);
+
+        $trip = RequestTrip::make()->handle(User::factory()->create(), TripRequestData::fromArray([
+            'city_id' => $dubai->id,
+            'pickup' => ['latitude' => 51.5074, 'longitude' => -0.1278],
+            'dropoff' => ['latitude' => 51.5155, 'longitude' => -0.0922],
+        ]));
+
+        $this->assertSame($dubai->id, $trip->city_id);
+    }
+
+    #[Test]
+    public function a_tariff_change_after_the_request_leaves_the_trip_unchanged(): void
+    {
+        $city = Tariff::factory()->fares(baseFare: 500, perKmFare: 200, minimumFare: 1000)->current()->create()->city;
+        $trip = RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest($city, metres: 12_345));
+        $pricedWith = $city->current_tariff_id;
+
+        Tariff::factory()->for($city)->fares(baseFare: 900, perKmFare: 400, minimumFare: 2000)->current()->create();
+
+        $trip->refresh();
+        $this->assertNotSame($pricedWith, $city->refresh()->current_tariff_id);
+        $this->assertSame($pricedWith, $trip->tariff_id);
+        $this->assertSame('2969', $trip->estimate->getAmount());
+    }
+
+    #[Test]
+    #[TestWith(['requested'])]
+    #[TestWith(['matched'])]
+    #[TestWith(['enRoute'])]
+    #[TestWith(['inProgress'])]
+    public function a_rider_with_an_open_trip_is_refused_and_no_row_is_written(string $state): void
+    {
+        $rider = User::factory()->create();
+        $open = Trip::factory()->for($rider, 'rider')->{$state}()->create();
+
+        $this->assertRefused(
+            OpenTripExistsException::class,
+            fn () => RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+
+        $this->assertModelIs($open, Trip::query()->sole());
+    }
+
+    #[Test]
+    #[TestWith(['completed'])]
+    #[TestWith(['cancelled'])]
+    public function a_rider_whose_only_trip_is_closed_requests_again(string $state): void
+    {
+        $rider = User::factory()->create();
+        Trip::factory()->for($rider, 'rider')->{$state}()->create();
+
+        $trip = RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000));
+
+        $this->assertSame(TripStatus::Requested, $trip->status);
+        $this->assertSame(2, $rider->trips()->count());
+    }
+
+    #[Test]
+    public function another_riders_open_trip_does_not_stop_a_rider(): void
+    {
+        Trip::factory()->create();
+
+        RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000));
+
+        $this->assertSame(2, Trip::query()->count());
+    }
+
+    #[Test]
+    public function when_an_open_trip_of_the_same_rider_appears_after_the_check_the_index_gives_the_same_refusal(): void
+    {
+        $rider = User::factory()->create();
+        $competitor = Trip::factory()->for($rider, 'rider')->make()->getAttributes();
+        $this->insertAfterTheCheck($competitor);
+
+        $this->assertRefused(
+            OpenTripExistsException::class,
+            fn () => RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+
+        $this->rollBackToTheRaceSavepoint();
+        $this->assertSame(1, $rider->trips()->count());
+    }
+
+    #[Test]
+    public function any_other_insert_failure_is_rethrown(): void
+    {
+        Trip::creating(fn () => throw new RuntimeException('insert failed'));
+
+        $this->assertRefused(
+            RuntimeException::class,
+            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+    }
+
+    /**
+     * @param  class-string<Throwable>  $exception
+     * @param  callable(): mixed  $request
+     */
+    private function assertRefused(string $exception, callable $request): void
+    {
+        $thrown = null;
+
+        try {
+            $request();
+        } catch (Throwable $caught) {
+            $thrown = $caught;
+        }
+
+        $this->assertInstanceOf($exception, $thrown);
+    }
+
+    /**
+     * Makes the check in code miss: when the action inserts its trip, after the check ran,
+     * a competing row is inserted first, as a parallel request would.
+     *
+     * Then it opens a savepoint, because a failed statement aborts the Postgres transaction
+     * RefreshDatabase wraps the test in. rollBackToTheRaceSavepoint() rolls back to it after
+     * the action, so the competing row stays and the test can query again.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function insertAfterTheCheck(array $row): void
+    {
+        $inserted = false;
+
+        Trip::creating(function () use ($row, &$inserted): void {
+            if ($inserted) {
+                return;
+            }
+
+            $inserted = true;
+            DB::table('trips')->insert([...$row, 'created_at' => now(), 'updated_at' => now()]);
+            DB::beginTransaction();
+        });
+    }
+
+    private function rollBackToTheRaceSavepoint(): void
+    {
+        DB::rollBack();
+    }
+
+    /**
+     * A trip along the meridian from (0, 0) whose straight-line distance is the given whole metres.
+     */
+    private function tripRequest(City $city, int $metres): TripRequestData
+    {
+        return TripRequestData::fromArray([
+            'city_id' => $city->id,
+            'pickup' => ['latitude' => 0.0, 'longitude' => 0.0],
+            'dropoff' => ['latitude' => rad2deg($metres / Distance::EarthRadiusMetres), 'longitude' => 0.0],
+        ]);
+    }
+}

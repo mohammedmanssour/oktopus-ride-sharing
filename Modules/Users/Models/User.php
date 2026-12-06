@@ -18,6 +18,7 @@ use Modules\Drivers\Concerns\HasDriverStatus;
 use Modules\Shared\Concerns\HasMorphNameHelper;
 use Modules\Shared\Concerns\Timezone\HasTimezone;
 use Modules\Shared\Support\Metadata;
+use Modules\Trips\Concerns\RequestsTrips;
 use Modules\Users\database\factories\UserFactory;
 use Modules\Users\Transformers\UserTransformer;
 use MohammedManssour\FileCast\File;
@@ -53,7 +54,8 @@ class User extends Authenticatable implements Auditable
         HasMorphNameHelper,
         HasRoles,
         HasTimezone,
-        Notifiable;
+        Notifiable,
+        RequestsTrips;
 
     /**
      * The attributes that are mass assignable.

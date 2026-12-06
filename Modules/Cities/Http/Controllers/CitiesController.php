@@ -26,7 +26,9 @@ class CitiesController extends Controller
             ->orderBy('id')
             ->paginate(20);
 
-        return fractal($cities, City::transformer())->respond();
+        return fractal($cities, City::transformer())
+            ->parseIncludes('current_tariff')
+            ->respond();
     }
 
     /**
@@ -37,6 +39,7 @@ class CitiesController extends Controller
         return fractal()
             ->item($city->load('currentTariff'))
             ->transformWith(City::transformer())
+            ->parseIncludes('current_tariff')
             ->respond();
     }
 
@@ -53,6 +56,7 @@ class CitiesController extends Controller
         return fractal()
             ->item($city)
             ->transformWith(City::transformer())
+            ->parseIncludes('current_tariff')
             ->respond(201);
     }
 
@@ -72,6 +76,7 @@ class CitiesController extends Controller
         return fractal()
             ->item($city)
             ->transformWith(City::transformer())
+            ->parseIncludes('current_tariff')
             ->respond();
     }
 }

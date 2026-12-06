@@ -1,0 +1,73 @@
+<?php
+
+namespace Modules\Trips\database\factories;
+
+use Illuminate\Database\Eloquent\Factories\Factory;
+use Modules\Cities\Models\City;
+use Modules\Cities\Models\Tariff;
+use Modules\Shared\Support\Money;
+use Modules\Shared\Support\Point;
+use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Models\Trip;
+use Modules\Users\Models\User;
+use Money\Currency;
+
+/**
+ * Makes a requested trip in Dubai, priced with its city's current tariff.
+ *
+ * @extends Factory<Trip>
+ */
+class TripFactory extends Factory
+{
+    protected $model = Trip::class;
+
+    /**
+     * The city comes first, so the tariff is its current tariff; the currency comes before the estimate.
+     *
+     * @return array<string, mixed>
+     */
+    public function definition(): array
+    {
+        return [
+            'rider_id' => User::factory(),
+            'city_id' => City::factory(),
+            'tariff_id' => fn (array $attributes): int => City::query()->whereKey($attributes['city_id'])->value('current_tariff_id'),
+            'pickup' => Point::fromArray(['latitude' => 25.2048, 'longitude' => 55.2708]),
+            'dropoff' => Point::fromArray(['latitude' => 25.1972, 'longitude' => 55.2744]),
+            'distance_metres' => 917,
+            'currency' => fn (array $attributes): string => Tariff::query()->whereKey($attributes['tariff_id'])->value('currency'),
+            'estimate' => fn (array $attributes): Money => Money::fromInt(fake()->numberBetween(1000, 5000), new Currency($attributes['currency'])),
+            'status' => TripStatus::Requested,
+        ];
+    }
+
+    public function requested(): static
+    {
+        return $this->state(['status' => TripStatus::Requested]);
+    }
+
+    public function matched(): static
+    {
+        return $this->state(['status' => TripStatus::Matched]);
+    }
+
+    public function enRoute(): static
+    {
+        return $this->state(['status' => TripStatus::EnRoute]);
+    }
+
+    public function inProgress(): static
+    {
+        return $this->state(['status' => TripStatus::InProgress]);
+    }
+
+    public function completed(): static
+    {
+        return $this->state(['status' => TripStatus::Completed]);
+    }
+
+    public function cancelled(): static
+    {
+        return $this->state(['status' => TripStatus::Cancelled]);
+    }
+}
