@@ -147,6 +147,17 @@ class Trip extends Model
         $query->where('status', $status);
     }
 
+    /**
+     * Only open trips: not completed and not cancelled.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function open(Builder $query): void
+    {
+        $query->whereIn('status', TripStatus::open());
+    }
+
     public static function transformer(): TripTransformer
     {
         return new TripTransformer;

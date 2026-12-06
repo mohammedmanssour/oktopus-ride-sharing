@@ -5,6 +5,7 @@ namespace Modules\Trips\Tests\Feature\Http\Controllers;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Mockery;
@@ -12,6 +13,7 @@ use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Events\TripRequested;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
@@ -254,6 +256,34 @@ class TripsControllerTest extends TestCase
 
         $maps->assertCalledTimes(0);
         $this->assertSame(0, Trip::query()->count());
+    }
+
+    #[Test]
+    public function a_trip_request_dispatches_trip_requested_once_with_the_new_trip(): void
+    {
+        Event::fake([TripRequested::class]);
+        $city = Tariff::factory()->current()->create()->city;
+
+        $this->withToken($this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload($city, dropoffLatitude: 0.111))
+            ->assertCreated();
+
+        Event::assertDispatchedTimes(TripRequested::class, 1);
+        Event::assertDispatched(TripRequested::class, fn (TripRequested $event): bool => $event->trip->is(Trip::query()->sole()));
+    }
+
+    #[Test]
+    public function a_refused_trip_request_dispatches_nothing(): void
+    {
+        Event::fake([TripRequested::class]);
+        $rider = User::factory()->create();
+        Trip::factory()->for($rider, 'rider')->requested()->create();
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertConflict();
+
+        Event::assertNotDispatched(TripRequested::class);
     }
 
     /**

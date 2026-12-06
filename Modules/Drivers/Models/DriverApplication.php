@@ -3,6 +3,8 @@
 namespace Modules\Drivers\Models;
 
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -107,6 +109,17 @@ class DriverApplication extends Model implements Auditable
     /**
      * Expired when the licence ended before today (app time zone): a licence is valid through its last day.
      */
+    /**
+     * Only applications whose licence is valid today (app time zone): the same rule as isLicenceExpired().
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function whereHasValidLicense(Builder $query): void
+    {
+        $query->where('licence_expires_at', '>=', today()->toDateString());
+    }
+
     public function isLicenceExpired(): bool
     {
         return $this->licence_expires_at->lt(today());

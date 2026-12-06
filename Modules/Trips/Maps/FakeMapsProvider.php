@@ -2,13 +2,13 @@
 
 namespace Modules\Trips\Maps;
 
+use Modules\Shared\Support\Distance;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\JourneyData;
 use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
-use Modules\Trips\Support\Distance;
 use PHPUnit\Framework\Assert;
 use Throwable;
 

@@ -3,9 +3,12 @@
 namespace Modules\Drivers\Models;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Modules\Drivers\database\factories\DriverStatusChangeFactory;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Users\Models\User;
@@ -64,6 +67,32 @@ class DriverStatusChange extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Only each driver's newest row, their driver status: no row of the same driver has a higher id. Ids grow
+     * with each insert, so the highest id is the newest. With the (user_id, id) index each check is one index lookup.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function newest(Builder $query): void
+    {
+        $query->whereNotExists(fn (QueryBuilder $newer) => $newer
+            ->from('driver_status_changes as newer')
+            ->whereColumn('newer.user_id', 'driver_status_changes.user_id')
+            ->whereColumn('newer.id', '>', 'driver_status_changes.id'));
+    }
+
+    /**
+     * Only rows at the given status.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function status(Builder $query, DriverStatus $status): void
+    {
+        $query->where('status', $status);
     }
 
     protected static function newFactory(): DriverStatusChangeFactory

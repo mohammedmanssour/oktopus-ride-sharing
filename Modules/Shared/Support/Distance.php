@@ -1,8 +1,6 @@
 <?php
 
-namespace Modules\Trips\Support;
-
-use Modules\Shared\Support\Point;
+namespace Modules\Shared\Support;
 
 /**
  * The distance between two points.

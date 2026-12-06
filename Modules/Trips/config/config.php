@@ -25,4 +25,11 @@ return [
          */
         'cache_seconds' => (int) env('MAPS_CACHE_SECONDS', 300),
     ],
+
+    'matching' => [
+        /*
+         * A nearby driver is within this straight-line distance of the trip's pickup point, in metres.
+         */
+        'radius_metres' => (int) env('TRIPS_MATCHING_RADIUS_METRES', 2000),
+    ],
 ];

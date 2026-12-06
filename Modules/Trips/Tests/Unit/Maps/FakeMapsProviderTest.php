@@ -2,12 +2,12 @@
 
 namespace Modules\Trips\Tests\Unit\Maps;
 
+use Modules\Shared\Support\Distance;
 use Modules\Shared\Support\Point;
 use Modules\Trips\Enums\JourneyFailure;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Maps\FakeMapsProvider;
-use Modules\Trips\Support\Distance;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;

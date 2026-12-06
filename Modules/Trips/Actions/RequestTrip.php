@@ -8,6 +8,7 @@ use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Billing\Actions\CheckRiderMayRequestTrip;
 use Modules\Cities\Models\City;
+use Modules\Shared\Support\Distance;
 use Modules\Trips\Contracts\MapsProvider;
 use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
@@ -17,7 +18,6 @@ use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
-use Modules\Trips\Support\Distance;
 use Modules\Users\Models\User;
 use Throwable;
 
