@@ -251,13 +251,20 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Trips. Feature: F30.
 - Depends on: 11.
 - Build:
-  - A timeout on the provider call, from configuration.
-  - On a timeout or an error, the app uses the great-circle distance and marks the estimate as approximate.
+  - A timeout on each provider call, from configuration (`trips.maps.timeout`, 2 seconds).
+  - One retry after a timeout, a connection error or a server error (5xx), after 100 ms (`trips.maps.retries`, 1).
+  - When the provider still gives no journey, the app uses the straight-line distance and marks the estimate as approximate.
 - Rules:
+  - Decided (open point 3): 2 seconds for each attempt; with one retry the rider waits about 4 seconds at most.
+  - Every provider failure falls back: a timeout, a connection error, any error status, an unexpected answer. Other 4xx answers and unexpected answers are not retried. After this step no trip request gets "journey unavailable" (503).
+  - "No road joins the points" still refuses the trip (422) and does not fall back (step 11).
+  - The fallback uses the raw straight-line distance, with no road factor.
+  - Decided (open point 4): during the fallback, the 100 metre and 200 kilometre limits use the straight-line distance.
+  - The fallback has no predicted duration: the trip stores none, and the estimate uses the distance only (`max(base + perKm × metres ÷ 1000, minimum)`).
   - The rider can still request the trip with an approximate estimate.
-  - The response and the trip record both carry the approximate mark.
-  - The app logs each fallback with the reason.
-- Done when: with a slow provider and with a failed provider, the trip request succeeds with an approximate estimate.
+  - The trip record and every trip response, for the rider and for drivers, carry `estimate_is_approximate`.
+  - The app logs each fallback as a warning with the provider, the reason, and the number of attempts. The log holds no coordinates. A retry that succeeds is not logged.
+- Done when: with a slow provider and with a failed provider, the trip request succeeds with an approximate estimate; a provider that fails once and then answers gives an exact estimate; a journey with no road still gives a 422.
 
 #### Step 13: The journey cache
 
@@ -609,8 +616,8 @@ The feature list does not decide these points. Each point is decided in the name
 |---|---|---|
 | 1 | The allowed types and the maximum size of the licence image. Decided in 06: JPEG, PNG or PDF, at most 5 MB. | 06 |
 | 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
-| 3 | The value of the maps provider timeout. | 12 |
-| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance. The fallback is decided in 12. | 11, 12 |
+| 3 | The value of the maps provider timeout. Decided in 12: 2 seconds for each attempt, one retry. | 12 |
+| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance. The fallback is decided in 12: the straight-line distance. | 11, 12 |
 | 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
 | 6 | A user with both roles who accepts their own trip. | 15 |
 | 7 | Which payment method the app uses when a rider has several. | 19 |
@@ -622,6 +629,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 13 | A driver whose licence expires after approval. Nothing checks the licence again. Decided in 09: the `active-driver` middleware refuses every Drivers route of the driver app; the login does not check it. | 09 |
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
 | 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). | 15 |
+| 16 | The distance of the final fare for a trip with an approximate estimate: the straight-line distance from the request, or a new measure at completion. | 17 |
 
 ## 6. Out of scope
 

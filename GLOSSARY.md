@@ -132,6 +132,10 @@ _Avoid_: Active trip
 The fare given to the rider when they request a trip. It never changes after that.
 _Avoid_: Quote, price
 
+**Approximate estimate**:
+An estimate from the straight-line distance alone, because the maps provider gave no journey. The rider can still request the trip.
+_Avoid_: Fallback estimate, rough estimate
+
 **Straight-line distance**:
 The great-circle distance between the pickup point and the drop-off point.
 _Avoid_: Haversine (as a domain term), as-the-crow-flies
@@ -141,7 +145,7 @@ An outside service that gives the road distance and the predicted duration betwe
 _Avoid_: Routing engine, geo service
 
 **Journey**:
-The road distance and the predicted duration from the pickup point to the drop-off point, as the maps provider gives them. A journey is two numbers, not a path; a trip has one journey, measured when it is requested.
+The road distance and the predicted duration from the pickup point to the drop-off point, as the maps provider gives them. A journey is two numbers, not a path; a trip has one journey, measured when it is requested, unless its estimate is approximate.
 _Avoid_: Route (a route has steps), leg, drive
 
 **Road distance**:
