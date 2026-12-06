@@ -351,12 +351,16 @@ The template supplies user registration and user login. This phase adds what the
 - Module: Trips, with Drivers. Features: F38, F39.
 - Depends on: 15.
 - Build:
-  - The match becomes one conditional update: set the driver only where the trip is still requested. The number of changed rows decides the winner.
+  - The match becomes one conditional update: set the driver, the status "matched" and `matched_at` only where the trip is still requested. The number of changed rows decides the winner.
+  - In the transaction, the busy mark comes first and the trip update comes last, right before the commit.
 - Rules:
-  - Decided: no row lock with a wait. One statement decides. Reason: no lock wait under load, and the test is simple.
-  - A loser gets a clear "already taken" error and stays online.
+  - Decided: no explicit lock (no `SELECT … FOR UPDATE`). The only wait is Postgres's own wait on the trip row, and it lasts only until the winner commits. Reason: a short wait under load, and the test is simple.
+  - The pre-check from step 15 stays: a trip that is not requested gives 404. Reason: trip ids are integers, so a 409 there would tell any driver which ids exist.
+  - A loser, meaning the update changed no row, gets 409 "This trip is no longer available." The same answer covers a trip cancelled in the meantime. The loser's busy row rolls back, so the loser stays online.
+  - A driver who accepts two trips at once gets the parallel status change 409 (ADR 0007). The second trip stays requested with no driver.
   - This is a cross-module transaction between Trips and Drivers.
-- Done when: 50 parallel accepts from 50 online drivers for one trip give exactly one winner and exactly one busy driver on every run.
+  - The race test forks 50 real processes against committed data and runs in the normal suite.
+- Done when: 50 parallel accepts from 50 online drivers for one trip give exactly one winner, exactly one busy driver, and 49 losers who are still online, on every run.
 
 #### Step 17: The trip lifecycle and the final fare
 
