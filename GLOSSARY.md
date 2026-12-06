@@ -144,8 +144,16 @@ _Avoid_: Boarding, start of ride
 The rider gets out at the end of the trip. The trip becomes completed and the driver is online again.
 _Avoid_: Drop-off (for the move), finish, end
 
+**Cancellation**:
+The end of an open trip before the pickup. The rider cancels a trip that is requested, matched or en route. The driver cancels a trip they accepted, before the pickup. The app cancels a requested trip that no driver accepts in time. A cancelled trip keeps its driver, and the driver is online again.
+_Avoid_: Abort, void
+
+**Cancellation reason**:
+Why a trip was cancelled: the rider cancelled it, the driver cancelled it, or no driver accepted it. The rider sees it on the trip.
+_Avoid_: Cancel note
+
 **Open trip**:
-A trip that is not completed or cancelled. A rider has one open trip at most.
+A trip that is not completed or cancelled. A rider has one open trip at most. A user is never in two open trips at once, as a rider or as a driver.
 _Avoid_: Active trip
 
 **Trip notification**:

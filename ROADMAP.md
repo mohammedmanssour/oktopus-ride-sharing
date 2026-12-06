@@ -323,7 +323,7 @@ The template supplies user registration and user login. This phase adds what the
 - Build:
   - When a rider requests a trip, the controller dispatches `TripRequested`. A listener queues a job that finds the nearby drivers with one SQL query and sends each one a trip notification (database channel). While the trip is requested, the job searches again every 30 seconds (`trips.matching.search_retry_seconds`), until 5 minutes after the request (`trips.matching.search_seconds`).
   - A second listener runs 5 minutes after the request. When the trip is still requested, it dispatches `NoDriverAcceptedTrip`, and a listener of that event cancels the trip with the reason `no_driver_accepted` and notifies the rider (database channel).
-  - An online driver accepts a requested trip: `POST /api/driver/trips/{trip}/match` (`TripMatchesController@store`). The trip moves to "matched" and stores the driver and `matched_at`. The response is 201 with the trip, without the rider's identity.
+  - An online driver accepts a requested trip: `POST /api/driver/trips/{trip}/match` (`TripMatchesController@store`). The trip moves to "matched" and stores the driver and `matched_at`. The response is 201 with the trip and the rider (step 18: `PublicUserTransformer`).
   - The match and the busy mark are in one transaction.
   - `DriverStatus` holds the allowed moves: offline → online; online → offline or busy; busy → online. `ChangeDriverStatus` refuses every other move.
 - Rules:
@@ -390,20 +390,38 @@ The template supplies user registration and user login. This phase adds what the
 
 #### Step 18: Cancellation and access
 
-- Module: Trips, with Drivers. Features: F43, F44, F45, F24, F26, F42 (cancellation).
+- Module: Trips, with Drivers and Users. Features: F43, F44, F45, F24, F26, F42 (cancellation).
 - Depends on: 17.
 - Build:
-  - A rider cancels a trip before pickup.
-  - A driver cancels an accepted trip before pickup.
+  - A rider cancels their trip before pickup: `POST /api/trips/{trip}/cancellation` (`TripCancellationsController@store`).
+  - A driver cancels their accepted trip before pickup: `POST /api/driver/trips/{trip}/cancellation` (`Driver\TripCancellationsController@store`).
+  - Both routes take no body and answer 200 with the trip.
   - A cancellation releases the driver to online, in the same transaction.
-  - The rider and the driver of a trip view it.
-  - The rider views the position of the driver of their current trip, with the stale mark.
-  - The rider views the vehicle plate of the driver of their current trip.
+  - `TripCancellationReason` gets `rider_cancelled` ("You cancelled the trip.") and `driver_cancelled` ("Your driver cancelled the trip. Request a new trip.").
+  - The driver view (`GET /api/driver/trips/{trip}`) also shows the trips where the user is the driver, at any status.
+  - The rider views the position of the driver of their open trip, with the stale mark: `GET /api/trips/{trip}/driver-position`, the driver's newest position through `DriverPositionTransformer`.
+  - `PublicUserTransformer` (Users): `id`, `name` and `profile_picture`. `DriverTransformer` (Drivers) extends it and adds `vehicle_plate` from the driver profile.
+  - `TripTransformer` uses `DriverTransformer` for its `driver` include and `PublicUserTransformer` for a new `rider` include. Both includes are empty while the trip has no driver.
+  - A user who is the driver of an open trip cannot request a trip (open point 17).
 - Rules:
-  - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist, except that any driver can view a trip while it is requested (step 10). Reason: the answer must not confirm that an id exists.
-  - A parallel cancel and pickup give one result, not both.
-  - The rider sees the driver's position only while the trip is matched, en route, or in progress.
-- Done when: a cancel after pickup is refused; a third user cannot read the trip or the position.
+  - A user who is not part of a trip gets the same "not found" answer as for a trip that does not exist, except that any active driver can view a trip while it is requested (step 10). Reason: the answer must not confirm that an id exists.
+  - The rider cancels from requested, matched or en route. The driver cancels from matched or en route; a requested trip has no driver, so the driver gets 404. Any other status gets 409, "This trip cannot move to cancelled now."
+  - A driver cancel makes the trip cancelled. The trip does not go back to requested, and the rider requests a new trip.
+  - A cancelled trip keeps its driver. The driver who cancelled it can still view it.
+  - The rider cancel route uses `user-app`. The driver cancel route uses `driver-app` only, not `active-driver`, for the reason in step 17.
+  - The release comes first and the trip update comes last, as in step 17. The trip update is one conditional update on the status the cancel read. A rider cancel of a requested trip has no driver to release.
+  - A parallel cancel and pickup give one result, not both. The same holds for a parallel cancel and departure, and for a parallel cancel and match. The loser gets 409, "This trip cannot move to cancelled now.", and the app does not try again.
+  - The driver view keeps `active-driver`.
+  - The rider sees the driver's position only while the trip is matched, en route, or in progress. The position route answers 404 when the trip is not the rider's, when the trip has another status, and when the driver never sent a position.
+  - Only the controllers choose includes. The `include` query parameter does nothing (`fractal.auto_includes` is off).
+    - Rider view and rider cancel: `driver`.
+    - Trip request: no include.
+    - Match, departure, pickup, completion and driver cancel: `rider`.
+    - Driver view: `rider`, only when the user is the driver of the trip.
+  - The plate shows at every status when the trip has a driver. It comes from the driver profile at read time.
+  - Decided (open point 17): a user who is the driver of an open trip gets 409, "You have an open trip as a driver." The check reads the trips, not the driver status. It comes after the open trip check and before the payment method check.
+  - No event and no notification in this step. The other party sees the cancellation on the trip view. Step 20 adds what the hold release needs.
+- Done when: a cancel after pickup is refused; a cancellation releases the driver; a parallel cancel and pickup give one result; a third user cannot read the trip or the position; a driver with an open trip cannot request a trip.
 
 ---
 
@@ -673,7 +691,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 14 | Removing old rows from the position history. Each position adds a row (step 09), and nothing removes them. | later |
 | 15 | How a driver finds a requested trip: a notification to online drivers, or a list they poll (issue #33). Decided in 15: a database notification to nearby drivers (ADR 0009). | 15 |
 | 16 | The distance of the final fare for a trip with an approximate estimate: the straight-line distance from the request, or a new measure at completion. Decided in 17: the straight-line distance from the request. | 17 |
-| 17 | A busy driver who requests a trip as a rider. | 18 |
+| 17 | A busy driver who requests a trip as a rider. Decided in 18: a user who is the driver of an open trip cannot request a trip (409). | 18 |
 
 ## 6. Out of scope
 
