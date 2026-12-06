@@ -24,7 +24,7 @@ The app is one deployment with six modules.
 | Users | accounts, login, roles, the first admin |
 | Cities | a city, its fares, its platform fee |
 | Drivers | driver applications, admin review, driver status, positions, public profile |
-| Trips | trip request, route and estimate, matching, lifecycle, cancellation, lists, receipts |
+| Trips | trip request, journey and estimate, matching, lifecycle, cancellation, lists, receipts |
 | Billing | payment methods, holds, captures, releases, webhooks, unpaid trips, refunds, the ledger, driver balances, payouts |
 | Audit | the audit log of admin actions |
 
@@ -225,19 +225,26 @@ The template supplies user registration and user login. This phase adds what the
   - Nothing yet tells a driver that a trip is requested (open point 15).
 - Done when: a rider requests a trip and views its estimate; a trip of 50 metres is refused; two parallel requests from one rider leave one trip.
 
-#### Step 11: The road distance from a maps provider
+#### Step 11: The journey from a maps provider
 
 - Module: Trips. Features: F29, F32, F34.
 - Depends on: 10.
 - Build:
-  - A route interface in Trips. It returns the road distance in metres and the predicted duration in seconds.
-  - Two adapters, OSRM and Google Maps, and a fake. Configuration chooses one.
+  - A maps provider interface in Trips. It returns the journey: the road distance in metres and the predicted duration in seconds.
+  - Two adapters, OSRM and Google Maps, and a fake. Configuration chooses one (`trips.maps.provider`); the fake is the default in tests and in `.env.example`, OSRM when nothing is set.
   - The full estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole minor units.
-  - The trip stores the route metres and the predicted seconds.
+  - The trip's distance is now the road distance. The trip also stores the predicted seconds. The straight-line distance is not stored.
 - Rules:
-  - The route interface and its adapters live in Trips, not in the shared layer.
+  - The maps provider interface and its adapters live in Trips, not in the shared layer.
   - The haversine code stays. Step 12 uses it.
-- Done when: the estimate uses the road distance and the predicted duration from the provider.
+  - Decided (open point 4): the 100 metre and 200 kilometre limits use the road distance. A straight-line distance over 200 kilometres is refused before the provider call.
+  - The provider's metres and seconds are rounded half-up to whole numbers.
+  - `perMinute × predictedSeconds` is calculated first, then divided by 60 and rounded half-up once.
+  - A provider error or timeout refuses the request with "journey unavailable" (503). Step 12 replaces this with the fallback.
+  - When the provider answers that no road joins the points, the app refuses the trip (422). This is not a provider error, and step 12 does not fall back.
+  - Google uses the Routes API without traffic, the same as OSRM.
+  - Adapter tests use recorded responses, never the real APIs.
+- Done when: the estimate uses the road distance and the predicted duration from the provider; a provider failure gives a 503; a journey with no road gives a 422.
 
 #### Step 12: Timeout and fallback for the maps provider
 
@@ -252,12 +259,12 @@ The template supplies user registration and user login. This phase adds what the
   - The app logs each fallback with the reason.
 - Done when: with a slow provider and with a failed provider, the trip request succeeds with an approximate estimate.
 
-#### Step 13: The route cache
+#### Step 13: The journey cache
 
 - Module: Trips. Feature: F31.
 - Depends on: 12.
 - Build:
-  - A cache for a route, for 5 minutes, keyed by the pickup and the drop-off.
+  - A cache for a journey, for 5 minutes, keyed by the pickup and the drop-off.
 - Rules:
   - Decided: the key rounds each coordinate to 4 decimals, about 11 metres.
   - The app does not cache a fallback result.
@@ -325,7 +332,7 @@ The template supplies user registration and user login. This phase adds what the
 - Rules:
   - One table of allowed moves is the single source. Every other move gives a business error. Each forbidden move has a test.
   - Only the driver of the trip can move it.
-  - The metres are the route metres from the request. The seconds count from pickup to completion.
+  - The metres are the trip's distance from the request. The seconds count from pickup to completion.
   - The trip stores the time of each move.
   - The completion and the driver release are in one transaction.
   - Two parallel "completed" calls complete the trip once.
@@ -544,7 +551,7 @@ The table gives the step for each feature. User registration and user login come
 | F28 | Rider can request a trip with a city, a pickup point and a drop-off point. | 10 |
 | F29 | System asks a maps provider for the road distance in metres and the predicted duration in seconds between pickup and drop-off. | 11 |
 | F30 | System falls back to the great-circle distance (haversine formula) and marks the estimate as approximate when the maps provider fails or does not answer within the timeout. | 12 |
-| F31 | System caches a route for the same pickup and drop-off for 5 minutes, so a repeated estimate costs no provider call. | 13 |
+| F31 | System caches a journey for the same pickup and drop-off for 5 minutes, so a repeated estimate costs no provider call. | 13 |
 | F32 | Operator can choose the maps provider through configuration: OSRM or Google Maps. | 11 |
 | F33 | System refuses a trip shorter than 100 metres or longer than 200 kilometres. | 10 |
 | F34 | System calculates the trip estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole minor units. | 11 (first version in 10) |
@@ -554,7 +561,7 @@ The table gives the step for each feature. User registration and user login come
 | F38 | System lets exactly one driver win a trip when several accept at once. | 16 |
 | F39 | System marks the driver busy when they accept, in the same transaction as the trip change. | 16 |
 | F40 | Driver can mark the trip as departed, as picked up, and as completed. | 17 |
-| F41 | System calculates the final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, metres from the route of the request, seconds counted from pickup to completion, each product rounded half-up to whole minor units. | 17 |
+| F41 | System calculates the final fare at completion: `final = max(base + perKm × metres ÷ 1000 + perMinute × seconds ÷ 60, minimum)`, metres from the trip's distance at the request, seconds counted from pickup to completion, each product rounded half-up to whole minor units. | 17 |
 | F42 | System releases the driver to online when the trip completes or is cancelled. | 17, 18 |
 | F43 | Rider can cancel a trip before pickup. | 18 |
 | F44 | Driver can cancel an accepted trip before pickup. | 18 |
@@ -603,7 +610,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 1 | The allowed types and the maximum size of the licence image. Decided in 06: JPEG, PNG or PDF, at most 5 MB. | 06 |
 | 2 | A way to revoke the admin role. The feature list has only the grant. | 01 |
 | 3 | The value of the maps provider timeout. | 12 |
-| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. | 11, 12 |
+| 4 | The distance that the 100 metre and 200 kilometre limits use after step 11: road or straight line. Also when the fallback is active. Decided in 11: the road distance; a straight line over 200 km is refused before the provider call. The fallback is decided in 12. | 11, 12 |
 | 5 | A requested trip that no driver accepts. The feature list gives it no expiry. | 10, 15 |
 | 6 | A user with both roles who accepts their own trip. | 15 |
 | 7 | Which payment method the app uses when a rider has several. | 19 |

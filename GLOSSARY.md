@@ -136,6 +136,22 @@ _Avoid_: Quote, price
 The great-circle distance between the pickup point and the drop-off point.
 _Avoid_: Haversine (as a domain term), as-the-crow-flies
 
+**Maps provider**:
+An outside service that gives the road distance and the predicted duration between two points: OSRM or Google Maps.
+_Avoid_: Routing engine, geo service
+
+**Journey**:
+The road distance and the predicted duration from the pickup point to the drop-off point, as the maps provider gives them. A journey is two numbers, not a path; a trip has one journey, measured when it is requested.
+_Avoid_: Route (a route has steps), leg, drive
+
+**Road distance**:
+The distance by road from the pickup point to the drop-off point, in metres, as the maps provider gives it. The estimate uses it.
+_Avoid_: Driving distance, route length
+
+**Predicted duration**:
+The time the maps provider expects the drive from the pickup point to the drop-off point to take, in seconds.
+_Avoid_: ETA, travel time
+
 ## Audit
 
 **Admin action**:
