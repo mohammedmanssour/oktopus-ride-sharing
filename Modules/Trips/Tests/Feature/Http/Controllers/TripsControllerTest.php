@@ -14,6 +14,7 @@ use Mockery;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
+use Modules\Drivers\Models\DriverApplication;
 use Modules\Shared\Support\Money;
 use Modules\Trips\Actions\CancelTripNoDriverAccepted;
 use Modules\Trips\Enums\TripStatus;
@@ -325,6 +326,62 @@ class TripsControllerTest extends TestCase
         $this->assertSame(1, Trip::query()->count());
     }
 
+    /**
+     * Open point 17: a user is never in two open trips at once. The check comes before the payment method check,
+     * so this user, who has no payment method, gets the 409.
+     */
+    #[Test]
+    #[TestWith(['matched'])]
+    #[TestWith(['enRoute'])]
+    #[TestWith(['inProgress'])]
+    public function the_driver_of_an_open_trip_gets_409_and_no_row_is_written(string $state): void
+    {
+        $driver = User::factory()->create();
+        Trip::factory()->{$state}()->create(['driver_id' => $driver->id]);
+        $maps = $this->fakeMapsProvider();
+
+        $this->withToken($this->tokenFor($driver, Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertConflict()
+            ->assertJsonPath('message', 'You have an open trip as a driver.');
+
+        $maps->assertCalledTimes(0);
+        $this->assertSame(1, Trip::query()->count());
+    }
+
+    /**
+     * The driver completed a newer trip, then accepted an older requested one: the latest trip they drive is
+     * the one matched last, not the one with the highest id.
+     */
+    #[Test]
+    public function the_driver_of_an_older_trip_matched_after_a_newer_completed_one_gets_409(): void
+    {
+        $driver = User::factory()->create();
+        $older = Trip::factory()->matched()->create(['driver_id' => $driver->id, 'matched_at' => '2027-03-10 09:50:00']);
+        Trip::factory()->completed()->create(['driver_id' => $driver->id, 'matched_at' => '2027-03-10 09:20:00']);
+        $this->assertGreaterThan($older->id, Trip::query()->max('id'));
+
+        $this->withToken($this->tokenFor($driver, Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertConflict()
+            ->assertJsonPath('message', 'You have an open trip as a driver.');
+    }
+
+    #[Test]
+    #[TestWith(['completed'])]
+    #[TestWith(['cancelled'])]
+    public function a_user_whose_driven_trip_ended_requests_a_trip(string $state): void
+    {
+        $user = $this->riderWithPaymentMethod();
+        Trip::factory()->{$state}()->create(['driver_id' => $user->id]);
+
+        $this->withToken($this->tokenFor($user, Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertCreated();
+
+        $this->assertSame(1, $user->trips()->count());
+    }
+
     #[Test]
     public function a_city_with_no_current_tariff_gives_not_found_and_no_row_is_written(): void
     {
@@ -370,14 +427,18 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
+    /**
+     * The view adds the driver include, empty until the match; the request has no include.
+     */
     #[Test]
-    public function the_rider_views_their_trip_with_the_same_answer_as_the_request(): void
+    public function the_rider_views_their_trip_with_the_same_answer_as_the_request_and_no_driver(): void
     {
         $token = $this->tokenFor($this->riderWithPaymentMethod(), Channel::UserApp);
         $requested = $this->withToken($token)
             ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
             ->assertCreated()
             ->json();
+        $requested['data']['driver'] = ['data' => []];
 
         $this->withToken($token)
             ->getJson(route('trips.show', $requested['data']['id']))
@@ -404,6 +465,25 @@ class TripsControllerTest extends TestCase
             ->assertJsonPath('data.status', $trip->status->value)
             ->assertJsonPath('data.estimate.raw', $trip->estimate->getAmount())
             ->assertJsonMissingPath('data.rider');
+    }
+
+    #[Test]
+    public function the_rider_views_their_trip_with_the_name_the_picture_and_the_vehicle_plate_of_the_driver(): void
+    {
+        $rider = User::factory()->create();
+        $driver = User::factory()->create(['name' => 'Omar Said', 'profile_picture' => 'profiles/omar.png']);
+        DriverApplication::factory()->for($driver)->approved()->create(['vehicle_plate' => 'DXB 4521']);
+        $trip = Trip::factory()->for($rider, 'rider')->enRoute()->create(['driver_id' => $driver->id]);
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.driver.data', [
+                'id' => $driver->id,
+                'name' => 'Omar Said',
+                'profile_picture' => url('storage/profiles/omar.png'),
+                'vehicle_plate' => 'DXB 4521',
+            ]);
     }
 
     #[Test]

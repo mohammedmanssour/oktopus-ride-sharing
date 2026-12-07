@@ -63,7 +63,12 @@ class TripCompletionsControllerTest extends TestCase
                 'currency' => 'AED',
                 'formatted' => "AED\u{00A0}37.19",
             ])
-            ->assertJsonPath('data.driver.data', ['id' => $driver->id, 'name' => $driver->name])
+            ->assertJsonPath('data.rider.data', [
+                'id' => $trip->rider_id,
+                'name' => $trip->rider->name,
+                'profile_picture' => $trip->rider->profile_picture->url(),
+            ])
+            ->assertJsonMissingPath('data.driver')
             ->assertJsonMissingPath('data.rider_id');
 
         $this->assertSame(TripStatus::Completed, $trip->fresh()->status);

@@ -42,7 +42,12 @@ class TripPickupsControllerTest extends TestCase
             ->assertJsonPath('data.id', $trip->id)
             ->assertJsonPath('data.status', 'in_progress')
             ->assertJsonPath('data.picked_up_at', '2027-03-10T10:00:00.000000Z')
-            ->assertJsonPath('data.driver.data', ['id' => $driver->id, 'name' => $driver->name])
+            ->assertJsonPath('data.rider.data', [
+                'id' => $trip->rider_id,
+                'name' => $trip->rider->name,
+                'profile_picture' => $trip->rider->profile_picture->url(),
+            ])
+            ->assertJsonMissingPath('data.driver')
             ->assertJsonMissingPath('data.rider_id');
 
         $this->assertSame(TripStatus::InProgress, $trip->fresh()->status);

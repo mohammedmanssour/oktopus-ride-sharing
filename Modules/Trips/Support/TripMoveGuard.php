@@ -9,7 +9,8 @@ use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 
 /**
- * The one place that refuses a driver's move of a trip after the match: departure, pickup and completion.
+ * The one place that refuses a move of a trip by a person in it: the driver's departure, pickup, completion and
+ * cancel, and the rider's cancel.
  */
 class TripMoveGuard
 {
@@ -21,7 +22,19 @@ class TripMoveGuard
      */
     public static function ensureTripDriver(Trip $trip, User $driver): void
     {
-        if ($trip->driver_id !== $driver->id) {
+        if (! $trip->isDriver($driver)) {
+            throw (new ModelNotFoundException)->setModel(Trip::class, [$trip->id]);
+        }
+    }
+
+    /**
+     * Refuses a user who is not the trip's rider with the same error as a missing trip.
+     *
+     * @throws ModelNotFoundException<Trip>
+     */
+    public static function ensureTripRider(Trip $trip, User $rider): void
+    {
+        if (! $trip->isRider($rider)) {
             throw (new ModelNotFoundException)->setModel(Trip::class, [$trip->id]);
         }
     }

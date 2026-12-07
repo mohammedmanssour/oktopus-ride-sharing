@@ -11,7 +11,7 @@ use Modules\Trips\Models\Trip;
 class TripMatchesController extends Controller
 {
     /**
-     * An online driver accepts a requested trip and gets it, matched, without the rider's identity.
+     * An online driver accepts a requested trip and gets it, matched, with the rider's public data.
      * A trip at any other status and a missing trip give the same 404, as the view does.
      */
     public function store(Request $request, int $tripId): JsonResponse
@@ -21,7 +21,7 @@ class TripMatchesController extends Controller
         return fractal()
             ->item($trip)
             ->transformWith(Trip::transformer())
-            ->parseIncludes('driver')
+            ->parseIncludes('rider')
             ->respond(201);
     }
 }

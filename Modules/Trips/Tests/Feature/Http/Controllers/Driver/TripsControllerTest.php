@@ -85,6 +85,30 @@ class TripsControllerTest extends TestCase
             ->assertJsonMissing(['email' => $trip->rider->email]);
     }
 
+    #[Test]
+    #[TestWith(['matched'])]
+    #[TestWith(['enRoute'])]
+    #[TestWith(['inProgress'])]
+    #[TestWith(['completed'])]
+    #[TestWith(['cancelled'])]
+    public function the_driver_views_their_own_trip_at_every_status_with_the_rider(string $state): void
+    {
+        $driver = $this->driver();
+        $trip = Trip::factory()->{$state}()->create(['driver_id' => $driver->id]);
+
+        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
+            ->getJson(route('driver.trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.id', $trip->id)
+            ->assertJsonPath('data.status', $trip->status->value)
+            ->assertJsonPath('data.rider.data', [
+                'id' => $trip->rider_id,
+                'name' => $trip->rider->name,
+                'profile_picture' => $trip->rider->profile_picture->url(),
+            ])
+            ->assertJsonMissingPath('data.driver');
+    }
+
     /**
      * The answer names only the requested id, so it does not tell whether the trip exists.
      */
@@ -94,7 +118,7 @@ class TripsControllerTest extends TestCase
     #[TestWith(['inProgress'])]
     #[TestWith(['completed'])]
     #[TestWith(['cancelled'])]
-    public function a_trip_that_is_not_requested_gives_the_same_not_found_as_a_missing_trip(string $state): void
+    public function another_drivers_trip_that_is_not_requested_gives_the_same_not_found_as_a_missing_trip(string $state): void
     {
         config(['app.debug' => false]);
         $trip = Trip::factory()->{$state}()->create();

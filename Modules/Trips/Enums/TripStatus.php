@@ -22,6 +22,17 @@ enum TripStatus: string
     }
 
     /**
+     * The open trips that have a driver: matched, en route or in progress. Only then does the rider see the
+     * driver's position.
+     *
+     * @return list<self>
+     */
+    public static function matchedAndOpen(): array
+    {
+        return [self::Matched, self::EnRoute, self::InProgress];
+    }
+
+    /**
      * The allowed moves, the one table every trip change follows: requested → matched or cancelled;
      * matched → en route or cancelled; en route → in progress or cancelled; in progress → completed.
      * A completed or cancelled trip moves no more. Staying in the same status is not a move.

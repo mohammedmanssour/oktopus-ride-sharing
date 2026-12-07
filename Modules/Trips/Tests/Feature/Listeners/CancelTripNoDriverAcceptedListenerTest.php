@@ -5,10 +5,12 @@ namespace Modules\Trips\Tests\Feature\Listeners;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Modules\Trips\Enums\TripCancellationReason;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Events\NoDriverAcceptedTrip;
+use Modules\Trips\Events\TripCancelled;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Notifications\TripCancelledNotification;
 use PHPUnit\Framework\Attributes\Test;
@@ -52,6 +54,30 @@ class CancelTripNoDriverAcceptedListenerTest extends TestCase
         event(new NoDriverAcceptedTrip($trip));
 
         Notification::assertSentTo($trip->rider, TripCancelledNotification::class, fn (TripCancelledNotification $notification): bool => $notification instanceof ShouldQueue && $notification->trip->is($trip));
+    }
+
+    #[Test]
+    public function the_cancel_dispatches_trip_cancelled_once_with_the_trip(): void
+    {
+        Event::fake([TripCancelled::class]);
+        $trip = Trip::factory()->requested()->create();
+
+        event(new NoDriverAcceptedTrip($trip));
+
+        Event::assertDispatchedTimes(TripCancelled::class, 1);
+        Event::assertDispatched(TripCancelled::class, fn (TripCancelled $event): bool => $event->trip->is($trip)
+            && $event->trip->status === TripStatus::Cancelled);
+    }
+
+    #[Test]
+    public function a_trip_matched_before_the_event_dispatches_no_trip_cancelled(): void
+    {
+        Event::fake([TripCancelled::class]);
+        $trip = Trip::factory()->matched()->create();
+
+        event(new NoDriverAcceptedTrip($trip));
+
+        Event::assertNotDispatched(TripCancelled::class);
     }
 
     #[Test]

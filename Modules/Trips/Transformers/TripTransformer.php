@@ -7,11 +7,13 @@ use League\Fractal\Resource\Item;
 use League\Fractal\Resource\NullResource;
 use League\Fractal\TransformerAbstract;
 use Modules\Cities\Models\City;
+use Modules\Drivers\Transformers\DriverTransformer;
 use Modules\Trips\Models\Trip;
-use Modules\Users\Models\User;
+use Modules\Users\Transformers\PublicUserTransformer;
 
 /**
- * A trip, for its rider and for drivers alike: it never holds the rider's identity.
+ * A trip, for its rider and for drivers alike. It holds the rider's identity only through the rider include,
+ * and the controller chooses the includes: a client cannot ask for one.
  */
 class TripTransformer extends TransformerAbstract
 {
@@ -23,7 +25,7 @@ class TripTransformer extends TransformerAbstract
     /**
      * @var list<string>
      */
-    protected array $availableIncludes = ['driver'];
+    protected array $availableIncludes = ['driver', 'rider'];
 
     /**
      * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, matched_at: ?Carbon, departed_at: ?Carbon, picked_up_at: ?Carbon, completed_at: ?Carbon, final_fare: ?array<string, mixed>, cancelled_at: ?Carbon, cancellation_reason: ?array{code: string, message: string}, created_at: ?Carbon}
@@ -62,7 +64,7 @@ class TripTransformer extends TransformerAbstract
     }
 
     /**
-     * The driver who accepted the trip, by id and name only; empty until the match.
+     * The driver who accepted the trip, with the vehicle plate; empty until the match.
      */
     public function includeDriver(Trip $model): Item|NullResource
     {
@@ -70,9 +72,19 @@ class TripTransformer extends TransformerAbstract
             return $this->null();
         }
 
-        return $this->item($model->driver, fn (User $driver): array => [
-            'id' => $driver->id,
-            'name' => $driver->name,
-        ]);
+        return $this->item($model->driver, new DriverTransformer);
+    }
+
+    /**
+     * The rider, for the driver who accepted the trip; empty until the match, so a driver who views a requested
+     * trip never learns who asked for it.
+     */
+    public function includeRider(Trip $model): Item|NullResource
+    {
+        if (! $model->driver_id) {
+            return $this->null();
+        }
+
+        return $this->item($model->rider, new PublicUserTransformer);
     }
 }

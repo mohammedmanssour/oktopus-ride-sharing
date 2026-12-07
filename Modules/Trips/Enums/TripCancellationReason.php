@@ -3,11 +3,13 @@
 namespace Modules\Trips\Enums;
 
 /**
- * Why a trip was cancelled. Step 18 adds the rider and driver reasons.
+ * Why a trip was cancelled: the rider cancelled it, the driver cancelled it, or no driver accepted it.
  */
 enum TripCancellationReason: string
 {
     case NoDriverAccepted = 'no_driver_accepted';
+    case RiderCancelled = 'rider_cancelled';
+    case DriverCancelled = 'driver_cancelled';
 
     /**
      * The reason as the rider's trip shows it.
@@ -29,6 +31,8 @@ enum TripCancellationReason: string
     {
         return match ($this) {
             self::NoDriverAccepted => 'No driver accepted your trip. Try again later.',
+            self::RiderCancelled => 'You cancelled the trip.',
+            self::DriverCancelled => 'Your driver cancelled the trip. Request a new trip.',
         };
     }
 }

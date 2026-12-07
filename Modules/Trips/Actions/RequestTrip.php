@@ -14,6 +14,7 @@ use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
+use Modules\Trips\Exceptions\OpenTripAsDriverException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
@@ -28,9 +29,10 @@ use Throwable;
  * predicted duration, and its estimate is approximate. The fallback is logged with its reason. "No road
  * joins the points" is an answer, not a failure: it refuses the trip.
  *
- * An open trip, then a rider Billing does not allow (no default payment method), is refused before the maps
- * provider call, so a refused request costs no call. The distance limits apply to the distance in use: the
- * road distance, or the straight-line distance during the fallback.
+ * An open trip, then an open trip the user drives (open point 17), then a rider Billing does not allow (no
+ * default payment method), is refused before the maps provider call, so a refused request costs no call.
+ * The distance limits apply to the distance in use: the road distance, or the straight-line distance during
+ * the fallback.
  *
  * The open-trip check in code gives the clear error first. Two requests at once can both pass it, so the
  * partial unique index has the last word, and its violation becomes the same error.
@@ -45,6 +47,7 @@ class RequestTrip
     /**
      * @throws TripDistanceOutOfRangeException
      * @throws OpenTripExistsException
+     * @throws OpenTripAsDriverException
      * @throws PaymentMethodRequiredException
      * @throws NoRoadJourneyException
      */
@@ -52,6 +55,10 @@ class RequestTrip
     {
         if ($rider->hasOpenTrip()) {
             throw new OpenTripExistsException;
+        }
+
+        if ($rider->hasOpenTripAsADriver()) {
+            throw new OpenTripAsDriverException;
         }
 
         if (! CheckRiderMayRequestTrip::make()->handle($rider)) {

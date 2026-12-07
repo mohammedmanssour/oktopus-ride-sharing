@@ -48,7 +48,7 @@ class MatchTrip
             throw (new ModelNotFoundException)->setModel(Trip::class, [$trip->id]);
         }
 
-        if ($trip->rider_id === $driver->id) {
+        if ($trip->isRider($driver)) {
             throw new OwnTripException;
         }
 

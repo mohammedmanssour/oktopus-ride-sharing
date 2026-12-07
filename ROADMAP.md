@@ -397,6 +397,7 @@ The template supplies user registration and user login. This phase adds what the
   - A driver cancels their accepted trip before pickup: `POST /api/driver/trips/{trip}/cancellation` (`Driver\TripCancellationsController@store`).
   - Both routes take no body and answer 200 with the trip.
   - A cancellation releases the driver to online, in the same transaction.
+  - `TripCancelled` is dispatched after every cancellation, also the no-driver cancel.
   - `TripCancellationReason` gets `rider_cancelled` ("You cancelled the trip.") and `driver_cancelled` ("Your driver cancelled the trip. Request a new trip.").
   - The driver view (`GET /api/driver/trips/{trip}`) also shows the trips where the user is the driver, at any status.
   - The rider views the position of the driver of their open trip, with the stale mark: `GET /api/trips/{trip}/driver-position`, the driver's newest position through `DriverPositionTransformer`.
@@ -420,7 +421,8 @@ The template supplies user registration and user login. This phase adds what the
     - Driver view: `rider`, only when the user is the driver of the trip.
   - The plate shows at every status when the trip has a driver. It comes from the driver profile at read time.
   - Decided (open point 17): a user who is the driver of an open trip gets 409, "You have an open trip as a driver." The check reads the trips, not the driver status. It comes after the open trip check and before the payment method check.
-  - No event and no notification in this step. The other party sees the cancellation on the trip view. Step 20 adds what the hold release needs.
+  - Every cancellation dispatches `TripCancelled`: the two cancel controllers, and the no-driver cancel when it cancelled the trip. Step 20 releases the hold from it.
+  - No notification of a rider or driver cancel in this step. The other party sees the cancellation on the trip view.
 - Done when: a cancel after pickup is refused; a cancellation releases the driver; a parallel cancel and pickup give one result; a third user cannot read the trip or the position; a driver with an open trip cannot request a trip.
 
 ---

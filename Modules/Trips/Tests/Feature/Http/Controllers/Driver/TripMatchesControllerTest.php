@@ -47,7 +47,12 @@ class TripMatchesControllerTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.id', $trip->id)
             ->assertJsonPath('data.status', 'matched')
-            ->assertJsonPath('data.driver.data', ['id' => $driver->id, 'name' => $driver->name])
+            ->assertJsonPath('data.rider.data', [
+                'id' => $trip->rider_id,
+                'name' => $trip->rider->name,
+                'profile_picture' => $trip->rider->profile_picture->url(),
+            ])
+            ->assertJsonMissingPath('data.driver')
             ->assertJsonPath('data.matched_at', '2027-03-10T10:00:00.000000Z')
             ->assertJsonPath('data.city.data.id', $trip->city_id);
 
@@ -61,16 +66,15 @@ class TripMatchesControllerTest extends TestCase
     }
 
     #[Test]
-    public function the_answer_has_no_rider_name_email_or_id(): void
+    public function the_answer_has_the_riders_public_data_but_no_email(): void
     {
         $trip = Trip::factory()->requested()->create();
 
         $this->withToken($this->tokenFor($this->onlineDriver(), Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
             ->assertCreated()
-            ->assertJsonMissingPath('data.rider')
+            ->assertJsonPath('data.rider.data.id', $trip->rider_id)
             ->assertJsonMissingPath('data.rider_id')
-            ->assertJsonMissing(['name' => $trip->rider->name])
             ->assertJsonMissing(['email' => $trip->rider->email]);
     }
 

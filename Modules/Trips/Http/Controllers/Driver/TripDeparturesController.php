@@ -21,7 +21,7 @@ class TripDeparturesController extends Controller
         return fractal()
             ->item($trip)
             ->transformWith(Trip::transformer())
-            ->parseIncludes('driver')
+            ->parseIncludes('rider')
             ->respond();
     }
 }

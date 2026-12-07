@@ -158,13 +158,20 @@ class Trip extends Model
     }
 
     /**
-     * Only trips at the given status.
+     * Only trips at the given status, or at one of the given statuses.
      *
      * @param  Builder<self>  $query
+     * @param  TripStatus|list<TripStatus>  $status
      */
     #[Scope]
-    protected function status(Builder $query, TripStatus $status): void
+    protected function status(Builder $query, TripStatus|array $status): void
     {
+        if (is_array($status)) {
+            $query->whereIn('status', $status);
+
+            return;
+        }
+
         $query->where('status', $status);
     }
 
@@ -176,7 +183,20 @@ class Trip extends Model
     #[Scope]
     protected function open(Builder $query): void
     {
-        $query->whereIn('status', TripStatus::open());
+        $query->status(TripStatus::open());
+    }
+
+    /**
+     * Only the trips a driver may view: any requested trip, and every trip they drive, at any status.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleToDriver(Builder $query, User $driver): void
+    {
+        $query->where(fn (Builder $visible) => $visible
+            ->status(TripStatus::Requested)
+            ->orWhere('driver_id', $driver->id));
     }
 
     /**
@@ -225,6 +245,22 @@ class Trip extends Model
     public function isRequested(): bool
     {
         return $this->status === TripStatus::Requested;
+    }
+
+    /**
+     * Whether the user is the driver who accepted the trip. Nobody is, before the match.
+     */
+    public function isDriver(User $driver): bool
+    {
+        return $this->driver_id === $driver->id;
+    }
+
+    /**
+     * Whether the user is the rider who requested the trip.
+     */
+    public function isRider(User $rider): bool
+    {
+        return $this->rider_id === $rider->id;
     }
 
     public static function transformer(): TripTransformer

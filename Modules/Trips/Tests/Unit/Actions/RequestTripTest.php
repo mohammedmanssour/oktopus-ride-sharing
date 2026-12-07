@@ -13,6 +13,7 @@ use Modules\Trips\Actions\RequestTrip;
 use Modules\Trips\Data\TripRequestData;
 use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
+use Modules\Trips\Exceptions\OpenTripAsDriverException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
@@ -250,6 +251,42 @@ class RequestTripTest extends TestCase
 
         $this->assertSame(TripStatus::Requested, $trip->status);
         $this->assertSame(2, $rider->trips()->count());
+    }
+
+    /**
+     * Open point 17: a user is never in two open trips at once, as a rider or as a driver.
+     */
+    #[Test]
+    #[TestWith(['matched'])]
+    #[TestWith(['enRoute'])]
+    #[TestWith(['inProgress'])]
+    public function the_driver_of_an_open_trip_is_refused_without_calling_the_maps_provider_and_no_row_is_written(string $state): void
+    {
+        $user = $this->riderWithPaymentMethod();
+        $driven = Trip::factory()->{$state}()->create(['driver_id' => $user->id]);
+        $maps = $this->fakeMapsProvider();
+
+        $this->assertRefused(
+            OpenTripAsDriverException::class,
+            fn () => RequestTrip::make()->handle($user, $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+
+        $maps->assertNotCalled();
+        $this->assertModelIs($driven, Trip::query()->sole());
+    }
+
+    #[Test]
+    #[TestWith(['completed'])]
+    #[TestWith(['cancelled'])]
+    public function a_user_whose_driven_trip_ended_requests_a_trip(string $state): void
+    {
+        $user = $this->riderWithPaymentMethod();
+        Trip::factory()->{$state}()->create(['driver_id' => $user->id]);
+
+        $trip = RequestTrip::make()->handle($user, $this->tripRequest(City::factory()->create(), 1_000));
+
+        $this->assertSame(TripStatus::Requested, $trip->status);
+        $this->assertSame($user->id, $trip->rider_id);
     }
 
     #[Test]
