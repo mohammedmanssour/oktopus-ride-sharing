@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Modules\Billing\Concerns\HasPayments;
+use Modules\Billing\Models\LedgerEntry;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Casts\Money as MoneyCast;
@@ -52,11 +54,13 @@ use Modules\Users\Models\User;
  * @property-read ?User $driver
  * @property-read City $city
  * @property-read Tariff $tariff
+ * @property-read ?LedgerEntry $latestPayment the trip's newest payment; null until the completion
  */
 class Trip extends Model
 {
     /** @use HasFactory<TripFactory> */
-    use HasFactory;
+    use HasFactory,
+        HasPayments;
 
     /**
      * One open trip per rider.

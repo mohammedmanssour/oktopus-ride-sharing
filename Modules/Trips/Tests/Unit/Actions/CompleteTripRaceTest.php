@@ -3,6 +3,7 @@
 namespace Modules\Trips\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Modules\Billing\Models\LedgerEntry;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\ParallelStatusChangeException;
 use Modules\Drivers\Models\DriverStatusChange;
@@ -27,7 +28,7 @@ class CompleteTripRaceTest extends TestCase
     private const string Won = 'won';
 
     #[Test]
-    public function two_parallel_completions_complete_the_trip_once_and_release_the_driver_once(): void
+    public function two_parallel_completions_complete_the_trip_once_release_the_driver_once_and_leave_one_payment(): void
     {
         $trip = Trip::factory()->inProgress()->create();
         $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
@@ -54,5 +55,6 @@ class CompleteTripRaceTest extends TestCase
         $online = DriverStatusChange::query()->where('previous_id', $busy->id)->sole();
         $this->assertSame(DriverStatus::Online, $online->status);
         $this->assertSame(2, DriverStatusChange::query()->where('user_id', $trip->driver_id)->count());
+        $this->assertSame($trip->id, LedgerEntry::query()->sole()->trip_id);
     }
 }

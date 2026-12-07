@@ -5,6 +5,7 @@ namespace Modules\Billing\Payments;
 use Modules\Billing\Contracts\CustomersService;
 use Modules\Billing\Contracts\PaymentMethodsService;
 use Modules\Billing\Contracts\PaymentProvider;
+use Modules\Billing\Contracts\PaymentsService;
 
 /**
  * Stripe, through Laravel Cashier. Every call goes through `Cashier::stripe()`, which resolves the Stripe
@@ -20,5 +21,10 @@ class StripePaymentProvider implements PaymentProvider
     public function paymentMethods(): PaymentMethodsService
     {
         return new StripePaymentMethods;
+    }
+
+    public function payments(): PaymentsService
+    {
+        return new StripePayments;
     }
 }
