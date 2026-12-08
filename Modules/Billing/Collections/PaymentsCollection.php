@@ -25,6 +25,14 @@ class PaymentsCollection extends Collection
     }
 
     /**
+     * The payments with no answer from the provider yet.
+     */
+    public function pending(): static
+    {
+        return $this->filter(fn (Payment $payment): bool => $payment->status === PaymentStatus::Pending);
+    }
+
+    /**
      * The sum of the amounts, in the currency of the first payment. Zero in the app's currency for no payments.
      *
      * @throws DifferentCurrenciesException when the payments have more than one currency
