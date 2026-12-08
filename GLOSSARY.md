@@ -210,6 +210,34 @@ _Avoid_: Card (for the saved one), wallet
 The payment method the app charges for a rider's trips. A rider with a payment method always has exactly one default, and it cannot be removed.
 _Avoid_: Primary card, main card
 
+**Payment**:
+One attempt to take money from a rider for a trip, from one payment method. It is pending, authorized, succeeded, released or failed. A trip can have more than one payment.
+_Avoid_: Charge (for the row), transaction, ledger entry
+
+**Authorization**:
+Money the payment provider reserves on a rider's card for a payment. The rider has not paid it yet: the app takes it, or gives it back.
+_Avoid_: Hold, pre-authorization
+
+**Refund**:
+Money of one succeeded payment that goes back to the rider.
+_Avoid_: Reversal, chargeback
+
+**Paid amount**:
+The sum of a trip's succeeded payments.
+_Avoid_: Captured amount, total charged
+
+**Fully paid trip**:
+A completed trip whose paid amount covers its final fare.
+_Avoid_: Paid trip, settled trip
+
+**Partially paid trip**:
+A completed trip whose paid amount is more than zero and less than its final fare.
+_Avoid_: Half-paid trip
+
+**Unpaid trip**:
+A completed trip that is not fully paid. Its rider may not request a new trip.
+_Avoid_: Outstanding trip, trip in debt
+
 ## Audit
 
 **Admin action**:

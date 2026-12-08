@@ -25,7 +25,7 @@ The app is one deployment with six modules.
 | Cities | a city, its fares, its platform fee |
 | Drivers | driver applications, admin review, driver status, positions, public profile |
 | Trips | trip request, journey and estimate, matching, lifecycle, cancellation, lists, receipts |
-| Billing | payment methods, holds, captures, releases, webhooks, unpaid trips, refunds, the ledger, driver balances, payouts |
+| Billing | payment methods, payments, authorizations, webhooks, unpaid trips, refunds, driver balances, payouts |
 | Audit | the audit log of admin actions |
 
 ## 3. The steps
@@ -431,21 +431,27 @@ The template supplies user registration and user login. This phase adds what the
 
 Two rules apply from the first step of this phase.
 
-- **Idempotency key.** Every request to the payment provider carries an idempotency key. The app stores the key in a ledger row, under a unique index, before the call. A retry finds the row and does not call the provider a second time.
-- **Ledger.** Every money movement is one row in one append-only ledger: hold, capture, release, refund, credit, debit, payout. Each row has the amount, the provider reference, and the trip. Only the status and the provider reference of a row can change.
+- **Idempotency key.** Every request to the payment provider carries an idempotency key. The key comes from the payment row and the request: `payment-{id}-authorize`, `payment-{id}-pay` or `payment-{id}-cancel`. The app writes the row before the call, so a retry sends the same key and the provider moves the money once.
+- **Payments and refunds.** Every payment of a trip is one row in `payments`, and every refund of a payment is one row in `refunds` (ADR 0010). A payment has the trip, the billing profile, the payment method, the amount, a status and the provider's id. It has no type: the status is pending, authorized, succeeded, released or failed, and the trip's sequence says the rest. A trip can have more than one payment. A trip is fully paid when its succeeded payments cover its final fare.
 
 #### Step 19: Charge at completion
 
-- Module: Billing, with Trips. Features: F55, F56, F60.
+- Module: Billing, with Trips. Features: F55, F56, F60, F36 (second half).
 - Depends on: 17, 14.
 - Build:
-  - The ledger and the idempotency key rule above.
-  - When the driver completes a trip, the app charges the final fare to the rider's payment method. The charge runs inside the completion request, as a question from Trips to Billing.
-  - The rider views the payment status of a trip.
+  - The `payments` and `refunds` tables, and the idempotency key rule above.
+  - `Billing::payments()` with three requests: authorize, pay and cancel. `pay` captures an authorized payment, and charges the card for any other payment.
+  - When the driver completes a trip, the app charges the final fare to the rider's default payment method. The charge runs inside the completion request, after the completion is saved (`ChargeTrip`, then `CollectPayment`).
+  - The rider views the payment status of a trip: `is_fully_paid` and `is_partially_paid` on every trip answer, and the list of payments on the rider's view of one trip.
+  - The question "may this rider request a trip?" has four rules, in this order: no open trip, no open trip as a driver, a default payment method, and no completed trip that is not fully paid (`RiderMayRequestTripValidator`). Each rule has its own error.
 - Rules:
   - A retry of the same charge moves money once. A test proves it.
-  - A provider timeout is not a failure and not a success. The ledger row stays pending until the app knows the result.
-- Done when: a completed trip has one charge in the ledger, and the rider sees its payment status.
+  - A provider timeout is not a failure and not a success. The payment stays pending until the app knows the result.
+  - A clear refusal makes the payment failed. The next charge of the trip is a new payment.
+  - The completion never depends on the payment: a refused payment, or an error of the charge, leaves the trip completed and the driver online.
+  - A charge takes only what the trip still owes: the final fare minus the succeeded payments.
+  - The rider never sees the provider's id of a payment.
+- Done when: a completed trip has one succeeded payment for its final fare, the rider sees its payment status, and a rider with a completed trip that is not fully paid cannot request a trip.
 
 #### Step 20: Hold at accept
 
@@ -484,7 +490,7 @@ Two rules apply from the first step of this phase.
 - Build:
   - The webhook route from step 14 (Cashier's, which verifies the signature on the raw body) now stores the event id, answers at once, and processes the event in a background job.
   - A failed capture marks the trip as unpaid, emails the rider, and publishes `trip unpaid`.
-  - The question "may this rider request a trip?" now has two rules: the rider has a default payment method, and the rider has no unpaid trip.
+  - Step 19 already refuses a trip request from a rider with a completed trip that is not fully paid.
   - A rider pays an unpaid trip with one of their payment methods. A successful payment publishes `trip paid`.
 - Rules:
   - A request with a bad or missing signature is refused and changes nothing.
@@ -626,7 +632,7 @@ The table gives the step for each feature. User registration and user login come
 | F33 | System refuses a trip shorter than 100 metres or longer than 200 kilometres. | 10 |
 | F34 | System calculates the trip estimate: `estimate = max(base + perKm × metres ÷ 1000 + perMinute × predictedSeconds ÷ 60, minimum)`, each product rounded half-up to whole minor units. | 11 (first version in 10) |
 | F35 | Rider can view the estimate before the trip starts. | 10 |
-| F36 | System refuses a trip request from a rider who has no payment method or who has an unpaid trip. | 14, 22 |
+| F36 | System refuses a trip request from a rider who has no payment method or who has an unpaid trip. | 14, 19 |
 | F37 | Online driver can accept a requested trip. | 15 |
 | F38 | System lets exactly one driver win a trip when several accept at once. | 16 |
 | F39 | System marks the driver busy when they accept, in the same transaction as the trip change. | 16 |
@@ -651,7 +657,7 @@ The table gives the step for each feature. User registration and user login come
 | F53 | System captures the final fare when a trip completes. When the final fare is above the hold, the system captures the hold and charges the difference. | 20, 21 |
 | F54 | System releases the hold when a trip is cancelled. | 20, 21 |
 | F55 | System sends every provider request with an idempotency key, so a retry never charges twice. | 19 |
-| F56 | System records every money movement in a ledger: hold, capture, release, refund, credit and payout, each with the provider reference and the trip. | 19 |
+| F56 | System records every payment of a trip and every refund of a payment as one row, each with its amount, its status and the provider's id. | 19 |
 | F57 | System receives provider webhooks, verifies the signature, and processes each event exactly once. | 22 |
 | F58 | System marks a trip as unpaid when the capture fails, emails the rider, and blocks new trip requests until the trip is paid. | 22 |
 | F59 | Rider can pay an unpaid trip with one of their payment methods. | 22 |
