@@ -14,13 +14,10 @@ class FakePaymentProvider implements PaymentProvider
 
     private readonly FakePaymentMethods $paymentMethods;
 
-    private readonly FakePayments $payments;
-
     public function __construct()
     {
         $this->customers = new FakeCustomers;
         $this->paymentMethods = new FakePaymentMethods;
-        $this->payments = new FakePayments;
     }
 
     public function customers(): FakeCustomers
@@ -31,10 +28,5 @@ class FakePaymentProvider implements PaymentProvider
     public function paymentMethods(): FakePaymentMethods
     {
         return $this->paymentMethods;
-    }
-
-    public function payments(): FakePayments
-    {
-        return $this->payments;
     }
 }

@@ -431,73 +431,36 @@ The template supplies user registration and user login. This phase adds what the
 
 Two rules apply from the first step of this phase.
 
-- **Idempotency key.** Every request to the payment provider carries an idempotency key. The app stores the key in a ledger row, under a unique index, before the call. A retry finds the row. When the row is pending, the retry calls the provider again with the same key, so the provider moves money once. When the row is succeeded or failed, the retry calls nothing.
-- **Ledger.** Every money movement is one row in one append-only ledger (`ledger_entries`): payment, hold, capture, release, refund, credit, debit, payout. Each row has the amount, the provider reference, and the trip. A row is pending, succeeded or failed. Only the status, the provider reference, the failure code and the settle time of a row can change (ADR 0010).
+- **Idempotency key.** Every request to the payment provider carries an idempotency key. The app stores the key in a ledger row, under a unique index, before the call. A retry finds the row and does not call the provider a second time.
+- **Ledger.** Every money movement is one row in one append-only ledger: hold, capture, release, refund, credit, debit, payout. Each row has the amount, the provider reference, and the trip. Only the status and the provider reference of a row can change.
 
-#### Step 19: Payment at completion
+#### Step 19: Charge at completion
 
-- Module: Billing, with Trips. Features: F55, F56, F60, F58 (the block on new trip requests).
+- Module: Billing, with Trips. Features: F55, F56, F60.
 - Depends on: 17, 14.
 - Build:
-  - The ledger and the idempotency key rule above. The ledger table is `ledger_entries` (`LedgerEntry`): `trip_id`, `billing_profile_id`, `payment_method_id` (nullable), `type`, `status`, `amount`, `currency`, `idempotency_key` (unique), `provider_reference` (nullable), `failure_code` (nullable), `settled_at` (nullable), `created_at`, `updated_at`.
-  - When the driver completes a trip, the app takes a payment of the final fare from the rider's default payment method. The payment runs inside the completion request, as a question from Trips to Billing.
-  - A payments service on the payment provider (`Billing::payments()`), for Stripe and for the fake.
-  - A Billing Action that retries a ledger entry. Nothing schedules it in this step; step 21 gives it a queue.
-  - The rider views the payment of a trip: the rider view (`GET /api/trips/{trip}`) gets a `payment` include, the trip's latest payment.
-  - A rider with an unpaid trip cannot request a trip.
+  - The ledger and the idempotency key rule above.
+  - When the driver completes a trip, the app charges the final fare to the rider's payment method. The charge runs inside the completion request, as a question from Trips to Billing.
+  - The rider views the payment status of a trip.
 - Rules:
-  - The ledger type enum has only `payment` in this step. Each later step adds its own types.
-  - `CompleteTrip` calls two Billing Actions directly, with no event. The first one writes the pending ledger entry inside the completion transaction. The second one calls the provider after the commit.
-  - The completion never depends on the result of the payment. A declined card, a timeout and a provider failure all leave the trip completed and the driver online, and the driver gets the normal 200 answer.
-  - The idempotency key is built from the trip, the type and the attempt number: `trip-{id}-payment-1`. Step 22 adds the next attempt.
-  - The payment uses the rider's default payment method at the time of the completion. Step 20 changes this for a trip with a hold: the payment of the difference uses the card of the hold.
-  - A rider with no default payment method at completion gets a failed ledger entry with `failure_code` `no_payment_method`, and no provider call.
-  - The payment is off-session. When the provider asks for 3-D Secure, the app cancels the payment at the provider and the entry is failed, with `failure_code` `authentication_required`.
-  - An entry is failed only on a clear refusal by the provider: a card error, or the 3-D Secure case. A timeout, a connection error and a 5xx answer leave the entry pending: a provider timeout is not a failure and not a success.
-  - The provider call has one attempt and a timeout of 5 seconds (`billing.payments.timeout`).
-  - `settled_at` is the time the entry left pending. `created_at` is the time the app started the payment.
-  - A retry of the same payment moves money once. A test proves it. The fake remembers each key and returns its first result for a key it sees again.
-  - Decided (open point 9): the trip stores no payment status. The status is the status of the trip's latest payment in the ledger: `pending`, `succeeded` or `failed`.
-  - The `payment` include shows `status`, `amount`, `currency`, `failure_code`, `created_at` and `settled_at`, and never the provider reference. It is empty when the trip has no payment. Only the rider view has it; no driver response has it. Step 20 makes it a summary of the trip's captures and payments.
-  - An unpaid trip is a completed trip with a payment in the ledger and no succeeded payment. A pending payment counts. A trip completed before this step has no ledger entry and is not unpaid. Step 20 replaces this rule with a sum against the final fare (ADR 0011).
-  - The trip request checks the open trip, the open trip as a driver, the unpaid trip, then the payment method. A rider with an unpaid trip gets 409, "You have an unpaid trip." `CheckRiderMayRequestTrip` stays the one question from Trips, and gives the reason for a "no". Billing answers from the ledger, with no read of the trips table.
-  - A rider with a failed payment stays blocked until step 22 adds the route that pays an unpaid trip.
-- Done when: a completed trip has one payment in the ledger, and the rider sees it on the trip; a trip with a declined card still completes, and its rider cannot request a new trip.
+  - A retry of the same charge moves money once. A test proves it.
+  - A provider timeout is not a failure and not a success. The ledger row stays pending until the app knows the result.
+- Done when: a completed trip has one charge in the ledger, and the rider sees its payment status.
 
 #### Step 20: Hold at accept
 
 - Module: Billing, with Trips. Features: F52, F53, F54.
 - Depends on: 19, 18.
 - Build:
-  - When a driver accepts, the app places a hold for the estimate on the rider's default payment method. This is a question: the match needs the answer now.
+  - When a driver accepts, the app places a hold for the estimate on the rider's payment method. This is a question: the match needs the answer now.
   - When the hold fails, the trip stays requested, the driver stays online, and the driver gets a clear error.
-  - At completion, the app captures the final fare from the hold. When the final fare is above the hold, the app captures the hold and takes the difference as a payment.
-  - At cancellation, a listener on `TripCancelled` releases the hold.
-  - The payments service (`Billing::payments()`) gets the hold, the capture and the release, for Stripe and for the fake.
-  - `LedgerEntryType` gets `hold`, `capture` and `release`.
+  - At completion, the app captures the final fare from the hold. When the final fare is above the hold, the app captures the hold and charges the difference.
+  - At cancellation, the app releases the hold.
 - Rules:
   - A trip never has two holds that stay. A driver who loses the race for a trip leaves no hold.
   - A match never exists without a successful hold.
-  - Hold, capture, release, and the payment of the difference are ledger rows, each with its key: `trip-{id}-hold-{n}`, `trip-{id}-capture-1`, `trip-{id}-release-1`, `trip-{id}-payment-1`. `n` is the number of refused holds of the trip plus 1.
-  - The hold comes before the match (ADR 0011). `MatchTrip` runs its checks, then asks Billing for the hold, then opens the match transaction. Billing writes the pending hold entry and commits it, then calls the provider. No transaction is open during the call.
-  - The hold belongs to the trip, not to the driver. Every accept of a trip uses the same hold entry and the same key. A succeeded hold whose match failed is used again by the next accept.
-  - The hold is the estimate exactly, with no margin, also for an approximate estimate.
-  - A refused hold gives the driver 409, "This trip is not available now. The rider's payment was refused." A timeout or a provider failure gives 503, and the hold entry stays pending. The rider gets no message.
-  - A rider with no default payment method at accept gets a failed hold entry with `failure_code` `no_payment_method`, and no provider call. The driver gets the same 409.
-  - After a refused hold, the next accept makes a new attempt only when the rider's default payment method is different from the card of the last refused hold. With the same card, the driver gets the 409 at once, with no provider call and no new ledger entry.
-  - An accept while the hold is pending sends the same key. There is no lock in the app: the provider refuses a second request with a key that is in use, and that driver gets 503.
-  - The capture amount is the smaller of the final fare and the hold. When the final fare is below the hold, the provider frees the rest, and the ledger gets no release entry for it.
-  - `CompleteTrip` writes the pending capture entry, and the pending payment entry when there is a difference, in the completion transaction. The app sends both after the commit. The result of one does not stop the other.
-  - The payment of the difference uses the card of the hold.
-  - A trip with no succeeded hold at completion gets a payment of the full final fare, as in step 19.
-  - A completed trip is paid when its succeeded captures and payments add up to the final fare. An unpaid trip is a completed trip with one ledger entry or more, where they add up to less. Billing reads the final fare of the trip for this.
-  - The `payment` include keeps its name and becomes a summary. `status` is `succeeded` when the trip is paid, `pending` when a capture or a payment is pending, and `failed` in the other cases. `amount` and `currency` are the final fare. `failure_code` comes from the newest failed capture or payment. `created_at` is the first start and `settled_at` is the last settle time. It is empty until the completion. The rider does not see the hold.
-  - The release listener runs in the cancel request, after the commit; step 21 moves it to a queue. It writes a release entry only when the trip has a pending or succeeded hold. An error in it is reported and never fails the cancellation.
-  - A crash between the cancellation commit and the listener leaves a hold with no release entry. The provider drops a hold by itself after about 7 days.
-  - A pending hold has no provider reference. The listener first sends the hold again with the same key. A succeeded hold is then released; a refused hold needs no release; with no answer, the release entry stays pending.
-  - When a hold succeeds and the match fails because the trip is cancelled, `MatchTrip` asks Billing to release the hold before it gives the driver the error.
-  - A capture of a hold that the provider already dropped is refused, and the trip is an unpaid trip. No special code.
-- Done when: a rider with a declined card cannot get a match; the trip stays requested and the driver stays online. A completed trip with a final fare above the hold has one capture and one payment, and the rider sees one paid summary. A cancelled trip has its hold released.
+  - Hold, capture, release, and the extra charge are ledger rows, each with its key.
+- Done when: a rider with a declined card cannot get a match; the trip stays requested and the driver stays online.
 
 #### Step 21: Capture and release in the background
 
@@ -521,7 +484,7 @@ Two rules apply from the first step of this phase.
 - Build:
   - The webhook route from step 14 (Cashier's, which verifies the signature on the raw body) now stores the event id, answers at once, and processes the event in a background job.
   - A failed capture marks the trip as unpaid, emails the rider, and publishes `trip unpaid`.
-  - The question "may this rider request a trip?" already has two rules from step 19: the rider has no unpaid trip, and the rider has a default payment method.
+  - The question "may this rider request a trip?" now has two rules: the rider has a default payment method, and the rider has no unpaid trip.
   - A rider pays an unpaid trip with one of their payment methods. A successful payment publishes `trip paid`.
 - Rules:
   - A request with a bad or missing signature is refused and changes nothing.
@@ -690,7 +653,7 @@ The table gives the step for each feature. User registration and user login come
 | F55 | System sends every provider request with an idempotency key, so a retry never charges twice. | 19 |
 | F56 | System records every money movement in a ledger: hold, capture, release, refund, credit and payout, each with the provider reference and the trip. | 19 |
 | F57 | System receives provider webhooks, verifies the signature, and processes each event exactly once. | 22 |
-| F58 | System marks a trip as unpaid when the capture fails, emails the rider, and blocks new trip requests until the trip is paid. | 19, 22 |
+| F58 | System marks a trip as unpaid when the capture fails, emails the rider, and blocks new trip requests until the trip is paid. | 22 |
 | F59 | Rider can pay an unpaid trip with one of their payment methods. | 22 |
 | F60 | Rider can view the payment status of a trip. | 19 |
 | F61 | Admin can refund a completed trip, fully or partly, with a reason. | 24 |
@@ -722,7 +685,7 @@ The feature list does not decide these points. Each point is decided in the name
 | 6 | A user with both roles who accepts their own trip. Decided in 15: refused (409). | 15 |
 | 7 | Which payment method the app uses when a rider has several. Decided in 14: the rider's default payment method. | 14 |
 | 8 | Which fares and which platform fee apply when an admin changes them during a trip: the values at the request, or the values at completion. Decided in 17 for the fares: the trip's tariff from the request. The platform fee is decided in 26. | 17, 26 |
-| 9 | The names of the payment statuses of a trip. Decided in 19: the trip stores none; the status of its latest payment in the ledger is `pending`, `succeeded` or `failed`. | 19 |
+| 9 | The names of the payment statuses of a trip. | 19 |
 | 10 | The day, the hour, and the time zone of the weekly payout. | 27 |
 | 11 | A rider who removes their last payment method during a trip. Decided in 14: the default payment method cannot be removed, so a rider who has added one always keeps one, during a trip or not. | 14 |
 | 12 | Where the driver status (offline, online, busy) lives. There is no drivers table: the driver profile is the approved application (ADR 0006). Decided in 09: an insert-only status history; the newest row is the status (ADR 0007). | 09 |

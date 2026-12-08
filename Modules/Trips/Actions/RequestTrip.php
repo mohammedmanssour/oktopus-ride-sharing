@@ -18,7 +18,6 @@ use Modules\Trips\Exceptions\OpenTripAsDriverException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
-use Modules\Trips\Exceptions\UnpaidTripException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use Throwable;
@@ -30,9 +29,8 @@ use Throwable;
  * predicted duration, and its estimate is approximate. The fallback is logged with its reason. "No road
  * joins the points" is an answer, not a failure: it refuses the trip.
  *
- * An open trip, then an open trip the user drives (open point 17), then a rider Billing does not allow (an
- * unpaid trip, then no default payment method), is refused before the maps provider call, so a refused request
- * costs no call.
+ * An open trip, then an open trip the user drives (open point 17), then a rider Billing does not allow (no
+ * default payment method), is refused before the maps provider call, so a refused request costs no call.
  * The distance limits apply to the distance in use: the road distance, or the straight-line distance during
  * the fallback.
  *
@@ -50,7 +48,6 @@ class RequestTrip
      * @throws TripDistanceOutOfRangeException
      * @throws OpenTripExistsException
      * @throws OpenTripAsDriverException
-     * @throws UnpaidTripException
      * @throws PaymentMethodRequiredException
      * @throws NoRoadJourneyException
      */
@@ -64,7 +61,9 @@ class RequestTrip
             throw new OpenTripAsDriverException;
         }
 
-        CheckRiderMayRequestTrip::make()->handle($rider);
+        if (! CheckRiderMayRequestTrip::make()->handle($rider)) {
+            throw new PaymentMethodRequiredException;
+        }
 
         try {
             $journey = $this->maps->journey($data->pickup, $data->dropoff);

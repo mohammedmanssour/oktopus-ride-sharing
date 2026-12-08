@@ -4,9 +4,6 @@ namespace Modules\Trips\Tests\Feature\Http\Controllers\Driver;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Modules\Billing\Models\LedgerEntry;
-use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
-use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use Modules\Cities\Models\Tariff;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Models\DriverApplication;
@@ -19,7 +16,6 @@ use Modules\Users\Enums\Channel;
 use Modules\Users\Enums\Role;
 use Modules\Users\Models\User;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
-use Modules\Users\Tests\Support\StartsNextRequest;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -27,11 +23,8 @@ use Tests\TestCase;
 class TripCompletionsControllerTest extends TestCase
 {
     use CreatesActiveDrivers,
-        CreatesRidersWithPaymentMethods,
         CreatesUsersWithRoles,
-        FakesPaymentProvider,
-        RefreshDatabase,
-        StartsNextRequest;
+        RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -80,74 +73,6 @@ class TripCompletionsControllerTest extends TestCase
 
         $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
         $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
-    }
-
-    /**
-     * The completion never depends on the payment: the driver gets the same answer for a payment that
-     * succeeded, a declined card and a provider timeout. The answer holds no payment.
-     */
-    #[Test]
-    #[TestWith(['succeeds', 'succeeded', null])]
-    #[TestWith(['declines', 'failed', 'card_declined'])]
-    #[TestWith(['timesOut', 'pending', null])]
-    public function the_driver_completes_the_trip_whatever_the_payment_provider_answers(string $provider, string $status, ?string $failureCode): void
-    {
-        $payments = $this->fakePaymentProvider()->payments();
-        $provider === 'succeeds' ?: $payments->{$provider}();
-        $driver = $this->driver();
-        DriverStatusChange::factory()->for($driver)->busy()->create();
-        $trip = Trip::factory()->inProgress()->for($this->riderWithPaymentMethod(), 'rider')->create(['driver_id' => $driver->id]);
-
-        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
-            ->postJson(route('driver.trips.completion.store', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.status', 'completed')
-            ->assertJsonMissingPath('data.payment');
-
-        $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
-        $payment = LedgerEntry::query()->sole();
-        $this->assertSame($trip->id, $payment->trip_id);
-        $this->assertSame($status, $payment->status->value);
-        $this->assertSame($failureCode, $payment->failure_code);
-        $this->assertTrue($payment->amount->equals($trip->fresh()->final_fare));
-    }
-
-    /**
-     * Done when: a completed trip has one payment in the ledger, and the rider sees it on the trip; a trip
-     * with a declined card still completes, and its rider cannot request a new trip.
-     */
-    #[Test]
-    public function after_a_declined_card_the_rider_sees_the_failed_payment_and_cannot_request_a_trip(): void
-    {
-        $this->fakePaymentProvider()->payments()->declines('insufficient_funds');
-        $driver = $this->driver();
-        DriverStatusChange::factory()->for($driver)->busy()->create();
-        $rider = $this->riderWithPaymentMethod();
-        $trip = Trip::factory()->inProgress()->for($rider, 'rider')->create(['driver_id' => $driver->id]);
-
-        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
-            ->postJson(route('driver.trips.completion.store', $trip))
-            ->assertOk();
-
-        $this->startNextRequest();
-        $riderToken = $this->tokenFor($rider, Channel::UserApp);
-        $this->withToken($riderToken)
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.status', 'completed')
-            ->assertJsonPath('data.payment.data.status', 'failed')
-            ->assertJsonPath('data.payment.data.failure_code', 'insufficient_funds')
-            ->assertJsonPath('data.payment.data.amount.raw', $trip->fresh()->final_fare->getAmount());
-
-        $this->startNextRequest();
-        $this->withToken($riderToken)
-            ->postJson(route('trips.store'), [
-                'city_id' => $trip->city_id,
-                'pickup' => ['latitude' => 25.2048, 'longitude' => 55.2708],
-                'dropoff' => ['latitude' => 25.1972, 'longitude' => 55.2744],
-            ])
-            ->assertConflict()
-            ->assertJsonPath('message', 'You have an unpaid trip.');
     }
 
     /**

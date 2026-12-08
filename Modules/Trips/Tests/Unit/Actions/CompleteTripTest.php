@@ -5,13 +5,6 @@ namespace Modules\Trips\Tests\Unit\Actions;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Exceptions;
-use Modules\Billing\Actions\ChargeTrip;
-use Modules\Billing\Enums\LedgerEntryStatus;
-use Modules\Billing\Facades\Billing;
-use Modules\Billing\Models\LedgerEntry;
-use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
-use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use Modules\Cities\Models\Tariff;
 use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Enums\DriverStatus;
@@ -23,15 +16,12 @@ use Modules\Trips\Exceptions\TripMoveNotAllowedException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
-use RuntimeException;
 use Tests\TestCase;
 use Throwable;
 
 class CompleteTripTest extends TestCase
 {
-    use CreatesRidersWithPaymentMethods,
-        FakesPaymentProvider,
-        RefreshDatabase;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -156,7 +146,6 @@ class CompleteTripTest extends TestCase
 
         $this->assertStaysInProgress($trip);
         $this->assertDriverStaysBusy($busy);
-        $this->assertSame(0, LedgerEntry::query()->count());
     }
 
     /**
@@ -176,130 +165,11 @@ class CompleteTripTest extends TestCase
         $this->assertSame('2027-03-10 09:59:00', $trip->completed_at->toDateTimeString());
         $this->assertSame('1234', $trip->final_fare->getAmount());
         $this->assertDriverStaysBusy($busy);
-        $this->assertSame(0, LedgerEntry::query()->count());
     }
 
-    /**
-     * 500 + 2,469 + 750 = 3,719, as in the first test.
-     */
-    #[Test]
-    public function the_completion_takes_one_payment_of_the_final_fare_from_the_riders_default_payment_method(): void
-    {
-        $provider = $this->fakePaymentProvider();
-        $trip = $this->tripInProgress(
-            Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->create(),
-            rider: $rider = $this->riderWithPaymentMethod(),
-        );
-        DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        CompleteTrip::make()->handle($trip->driver, $trip);
-
-        $payment = LedgerEntry::query()->sole();
-        $this->assertSame($trip->id, $payment->trip_id);
-        $this->assertSame($rider->billingProfile->id, $payment->billing_profile_id);
-        $this->assertSame(LedgerEntryStatus::Succeeded, $payment->status);
-        $this->assertSame('3719', $payment->amount->getAmount());
-        $this->assertSame('AED', $payment->currency);
-        $this->assertSame([[
-            'key' => "trip-{$trip->id}-payment-1",
-            'amount' => '3719',
-            'currency' => 'AED',
-            'payment_method' => $rider->billingProfile->defaultPaymentMethod->provider_reference,
-        ]], $provider->payments()->moved());
-    }
-
-    #[Test]
-    public function a_declined_card_leaves_the_trip_completed_the_driver_online_and_the_payment_failed(): void
-    {
-        $this->fakePaymentProvider()->payments()->declines('insufficient_funds');
-        $trip = $this->tripInProgress(Tariff::factory()->create(), rider: $this->riderWithPaymentMethod());
-        $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        $this->assertNull($this->complete($trip->driver, $trip));
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-        $this->assertSame(DriverStatus::Online, DriverStatusChange::query()->where('previous_id', $busy->id)->sole()->status);
-        $payment = LedgerEntry::query()->sole();
-        $this->assertSame(LedgerEntryStatus::Failed, $payment->status);
-        $this->assertSame('insufficient_funds', $payment->failure_code);
-    }
-
-    #[Test]
-    public function a_provider_timeout_leaves_the_trip_completed_the_driver_online_and_the_payment_pending(): void
-    {
-        $this->fakePaymentProvider()->payments()->timesOut();
-        $trip = $this->tripInProgress(Tariff::factory()->create(), rider: $this->riderWithPaymentMethod());
-        $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        $this->assertNull($this->complete($trip->driver, $trip));
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-        $this->assertSame(DriverStatus::Online, DriverStatusChange::query()->where('previous_id', $busy->id)->sole()->status);
-        $this->assertSame(LedgerEntryStatus::Pending, LedgerEntry::query()->sole()->status);
-    }
-
-    /**
-     * The payment is sent after the commit, so its failure cannot undo the completion. The error is reported.
-     */
-    #[Test]
-    public function an_error_while_the_payment_is_sent_leaves_the_trip_completed_and_the_payment_pending(): void
-    {
-        Exceptions::fake();
-        Billing::shouldReceive('payments')->andThrow(new RuntimeException('The payment provider adapter broke.'));
-        $trip = $this->tripInProgress(Tariff::factory()->create(), rider: $this->riderWithPaymentMethod());
-        $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        $this->assertNull($this->complete($trip->driver, $trip));
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-        $this->assertSame(DriverStatus::Online, DriverStatusChange::query()->where('previous_id', $busy->id)->sole()->status);
-        $this->assertSame(LedgerEntryStatus::Pending, LedgerEntry::query()->sole()->status);
-        Exceptions::assertReported(RuntimeException::class);
-    }
-
-    /**
-     * The ledger entry and the completion are in one transaction: a trip is never completed without its payment
-     * in the ledger.
-     */
-    #[Test]
-    public function a_failure_of_the_ledger_entry_leaves_the_trip_in_progress_and_the_driver_busy(): void
-    {
-        $trip = $this->tripInProgress(Tariff::factory()->create(), rider: $this->riderWithPaymentMethod());
-        $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-        ChargeTrip::shouldRun()->andThrow(new RuntimeException('The ledger entry was not written.'));
-
-        $this->assertInstanceOf(RuntimeException::class, $this->complete($trip->driver, $trip));
-
-        $this->assertStaysInProgress($trip);
-        $this->assertDriverStaysBusy($busy);
-    }
-
-    /**
-     * The rider's last card was detached at the provider during the trip.
-     */
-    #[Test]
-    public function a_rider_with_no_payment_method_leaves_the_trip_completed_with_a_failed_payment_and_no_provider_call(): void
-    {
-        $provider = $this->fakePaymentProvider();
-        $trip = $this->tripInProgress(Tariff::factory()->create());
-        DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        CompleteTrip::make()->handle($trip->driver, $trip);
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-        $payment = LedgerEntry::query()->sole();
-        $this->assertSame(LedgerEntryStatus::Failed, $payment->status);
-        $this->assertSame('no_payment_method', $payment->failure_code);
-        $this->assertSame(0, $provider->payments()->callCount());
-    }
-
-    private function tripInProgress(Tariff $tariff, int $metres = 12_345, string $pickedUpAt = '2027-03-10 09:45:00', bool $approximate = false, ?User $rider = null): Trip
+    private function tripInProgress(Tariff $tariff, int $metres = 12_345, string $pickedUpAt = '2027-03-10 09:45:00', bool $approximate = false): Trip
     {
         $factory = Trip::factory()->inProgress();
-
-        if ($rider) {
-            $factory = $factory->for($rider, 'rider');
-        }
 
         if ($approximate) {
             $factory = $factory->approximate();

@@ -210,37 +210,6 @@ _Avoid_: Card (for the saved one), wallet
 The payment method the app charges for a rider's trips. A rider with a payment method always has exactly one default, and it cannot be removed.
 _Avoid_: Primary card, main card
 
-**Ledger**:
-The record of every money movement. Entries are only ever added; none is removed.
-_Avoid_: Transactions, payment log
-
-**Ledger entry**:
-One money movement in the ledger. It is pending, succeeded or failed.
-_Avoid_: Ledger row (as a domain term), transaction
-
-**Hold**:
-Money reserved on a rider's payment method for a trip, not yet taken. A trip has one hold at most; it belongs to the trip, not to the driver who accepts.
-_Avoid_: Authorization, pre-auth
-
-**Capture**:
-Money taken from a hold.
-_Avoid_: Settlement
-
-**Release**:
-A hold given back to the rider.
-_Avoid_: Void, refund
-
-**Payment**:
-Money taken from a rider's payment method for a trip, with no hold.
-_Avoid_: Charge, transaction
-
-**Unpaid trip**:
-A completed trip whose succeeded captures and payments add up to less than its final fare. A rider with an unpaid trip cannot request a trip.
-_Avoid_: Outstanding payment
-
-**Idempotency key**:
-The unique name of one request to the payment provider. The payment provider runs a request with the same key once.
-
 ## Audit
 
 **Admin action**:

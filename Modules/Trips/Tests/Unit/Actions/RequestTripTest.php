@@ -5,8 +5,6 @@ namespace Modules\Trips\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Modules\Billing\Models\BillingProfile;
-use Modules\Billing\Models\LedgerEntry;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
@@ -17,12 +15,9 @@ use Modules\Trips\Enums\TripStatus;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripAsDriverException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
-use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
-use Modules\Trips\Exceptions\UnpaidTripException;
 use Modules\Trips\Models\Trip;
 use Modules\Trips\Tests\Support\FakesMapsProvider;
-use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -256,78 +251,6 @@ class RequestTripTest extends TestCase
 
         $this->assertSame(TripStatus::Requested, $trip->status);
         $this->assertSame(2, $rider->trips()->count());
-    }
-
-    #[Test]
-    #[TestWith(['failed'])]
-    #[TestWith(['pending'])]
-    public function a_rider_with_an_unpaid_trip_is_refused_without_calling_the_maps_provider_and_no_row_is_written(string $status): void
-    {
-        $rider = $this->riderWithPaymentMethod();
-        $unpaid = Trip::factory()->for($rider, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($rider->billingProfile)->create(['trip_id' => $unpaid->id, 'status' => $status]);
-        $maps = $this->fakeMapsProvider();
-
-        $this->assertRefused(
-            UnpaidTripException::class,
-            fn () => RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000)),
-        );
-
-        $maps->assertNotCalled();
-        $this->assertModelIs($unpaid, Trip::query()->sole());
-    }
-
-    #[Test]
-    public function a_rider_whose_completed_trip_is_paid_requests_again(): void
-    {
-        $rider = $this->riderWithPaymentMethod();
-        $paid = Trip::factory()->for($rider, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($rider->billingProfile)->succeeded()->create(['trip_id' => $paid->id]);
-        $this->fakeMapsProvider()->returns(1_000, 120);
-
-        $trip = RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000));
-
-        $this->assertSame(TripStatus::Requested, $trip->status);
-    }
-
-    /**
-     * The order of the checks: the open trip, the open trip as a driver, the unpaid trip.
-     */
-    #[Test]
-    public function the_open_trip_as_a_driver_is_checked_before_the_unpaid_trip(): void
-    {
-        $user = $this->riderWithPaymentMethod();
-        LedgerEntry::factory()->for($user->billingProfile)->failed()->create();
-        Trip::factory()->matched()->create(['driver_id' => $user->id]);
-
-        $this->assertRefused(
-            OpenTripAsDriverException::class,
-            fn () => RequestTrip::make()->handle($user, $this->tripRequest(City::factory()->create(), 1_000)),
-        );
-    }
-
-    /**
-     * The rider has no payment method, and their trip is unpaid for that reason: the unpaid trip is checked first.
-     */
-    #[Test]
-    public function the_unpaid_trip_is_checked_before_the_payment_method(): void
-    {
-        $profile = BillingProfile::factory()->create();
-        LedgerEntry::factory()->for($profile)->failed('no_payment_method')->create(['payment_method_id' => null]);
-
-        $this->assertRefused(
-            UnpaidTripException::class,
-            fn () => RequestTrip::make()->handle($profile->user, $this->tripRequest(City::factory()->create(), 1_000)),
-        );
-    }
-
-    #[Test]
-    public function a_rider_with_no_payment_method_is_refused(): void
-    {
-        $this->assertRefused(
-            PaymentMethodRequiredException::class,
-            fn () => RequestTrip::make()->handle(User::factory()->create(), $this->tripRequest(City::factory()->create(), 1_000)),
-        );
     }
 
     /**

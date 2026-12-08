@@ -11,8 +11,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Mockery;
-use Modules\Billing\Models\BillingProfile;
-use Modules\Billing\Models\LedgerEntry;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
@@ -283,72 +281,6 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
-    /**
-     * A pending payment blocks too: the app does not know if the money moved.
-     */
-    #[Test]
-    #[TestWith(['failed'])]
-    #[TestWith(['pending'])]
-    public function a_rider_with_an_unpaid_trip_gets_409_and_the_maps_provider_is_not_called(string $status): void
-    {
-        $rider = $this->riderWithPaymentMethod();
-        $unpaid = Trip::factory()->for($rider, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($rider->billingProfile)->create(['trip_id' => $unpaid->id, 'status' => $status]);
-        $maps = $this->fakeMapsProvider();
-
-        $this->withToken($this->tokenFor($rider, Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
-            ->assertConflict()
-            ->assertJsonPath('message', 'You have an unpaid trip.');
-
-        $maps->assertCalledTimes(0);
-        $this->assertSame(1, Trip::query()->count());
-    }
-
-    #[Test]
-    public function a_rider_whose_completed_trips_are_paid_requests_a_trip(): void
-    {
-        $rider = $this->riderWithPaymentMethod();
-        $paid = Trip::factory()->for($rider, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($rider->billingProfile)->succeeded()->create(['trip_id' => $paid->id]);
-        $this->fakeMapsProvider();
-
-        $this->withToken($this->tokenFor($rider, Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
-            ->assertCreated();
-    }
-
-    /**
-     * The order of the checks: this rider has an open trip and an unpaid trip, and gets the open trip error.
-     */
-    #[Test]
-    public function the_open_trip_is_checked_before_the_unpaid_trip(): void
-    {
-        $rider = $this->riderWithPaymentMethod();
-        LedgerEntry::factory()->for($rider->billingProfile)->failed()->create();
-        Trip::factory()->for($rider, 'rider')->matched()->create();
-
-        $this->withToken($this->tokenFor($rider, Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
-            ->assertConflict()
-            ->assertJsonPath('message', (new OpenTripExistsException)->getMessage());
-    }
-
-    /**
-     * The order of the checks: this rider has no payment method and an unpaid trip, and gets the unpaid trip error.
-     */
-    #[Test]
-    public function the_unpaid_trip_is_checked_before_the_payment_method(): void
-    {
-        $profile = BillingProfile::factory()->create();
-        LedgerEntry::factory()->for($profile)->failed('no_payment_method')->create(['payment_method_id' => null]);
-
-        $this->withToken($this->tokenFor($profile->user, Channel::UserApp))
-            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
-            ->assertConflict()
-            ->assertJsonPath('message', 'You have an unpaid trip.');
-    }
-
     #[Test]
     public function a_trip_request_dispatches_trip_requested_once_with_the_new_trip(): void
     {
@@ -496,8 +428,7 @@ class TripsControllerTest extends TestCase
     }
 
     /**
-     * The view adds the driver include, empty until the match, and the payment include, empty until the
-     * completion; the request has no include.
+     * The view adds the driver include, empty until the match; the request has no include.
      */
     #[Test]
     public function the_rider_views_their_trip_with_the_same_answer_as_the_request_and_no_driver(): void
@@ -508,7 +439,6 @@ class TripsControllerTest extends TestCase
             ->assertCreated()
             ->json();
         $requested['data']['driver'] = ['data' => []];
-        $requested['data']['payment'] = ['data' => []];
 
         $this->withToken($token)
             ->getJson(route('trips.show', $requested['data']['id']))
@@ -579,100 +509,6 @@ class TripsControllerTest extends TestCase
                 'formatted' => "AED\u{00A0}37.19",
             ])
             ->assertJsonPath('data.cancelled_at', null);
-    }
-
-    #[Test]
-    public function the_rider_views_the_succeeded_payment_of_their_trip_without_the_provider_reference(): void
-    {
-        $profile = BillingProfile::factory()->withDefaultPaymentMethod()->create();
-        $trip = Trip::factory()->for($profile->user, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($profile)->succeeded()->create([
-            'trip_id' => $trip->id,
-            'amount' => Money::fromInt(3719, new Currency('AED')),
-            'provider_reference' => 'pi_3QxTestPaymentIntent',
-            'idempotency_key' => "trip-{$trip->id}-payment-1",
-            'created_at' => '2027-03-10 10:00:00',
-            'settled_at' => '2027-03-10 10:00:02',
-        ]);
-
-        $this->withToken($this->tokenFor($profile->user, Channel::UserApp))
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.payment.data', [
-                'status' => 'succeeded',
-                'amount' => [
-                    'raw' => '3719',
-                    'decimal' => 37.19,
-                    'currency' => 'AED',
-                    'formatted' => "AED\u{00A0}37.19",
-                ],
-                'currency' => 'AED',
-                'failure_code' => null,
-                'created_at' => '2027-03-10T10:00:00.000000Z',
-                'settled_at' => '2027-03-10T10:00:02.000000Z',
-            ])
-            ->assertDontSee('pi_3QxTestPaymentIntent')
-            ->assertDontSee("trip-{$trip->id}-payment-1");
-    }
-
-    #[Test]
-    public function the_rider_views_a_failed_payment_with_its_failure_code(): void
-    {
-        $profile = BillingProfile::factory()->withDefaultPaymentMethod()->create();
-        $trip = Trip::factory()->for($profile->user, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($profile)->failed('insufficient_funds')->create(['trip_id' => $trip->id]);
-
-        $this->withToken($this->tokenFor($profile->user, Channel::UserApp))
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.payment.data.status', 'failed')
-            ->assertJsonPath('data.payment.data.failure_code', 'insufficient_funds')
-            ->assertJsonPath('data.payment.data.settled_at', '2027-03-10T10:00:00.000000Z');
-    }
-
-    #[Test]
-    public function the_rider_views_a_pending_payment_with_no_settle_time(): void
-    {
-        $profile = BillingProfile::factory()->withDefaultPaymentMethod()->create();
-        $trip = Trip::factory()->for($profile->user, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($profile)->create(['trip_id' => $trip->id]);
-
-        $this->withToken($this->tokenFor($profile->user, Channel::UserApp))
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.payment.data.status', 'pending')
-            ->assertJsonPath('data.payment.data.failure_code', null)
-            ->assertJsonPath('data.payment.data.settled_at', null);
-    }
-
-    /**
-     * A later payment of the same trip, as the route that pays an unpaid trip will make.
-     */
-    #[Test]
-    public function the_rider_views_the_latest_payment_of_a_trip_with_several(): void
-    {
-        $profile = BillingProfile::factory()->withDefaultPaymentMethod()->create();
-        $trip = Trip::factory()->for($profile->user, 'rider')->completed()->create();
-        LedgerEntry::factory()->for($profile)->failed()->create(['trip_id' => $trip->id]);
-        LedgerEntry::factory()->for($profile)->succeeded()->create(['trip_id' => $trip->id]);
-        LedgerEntry::factory()->for($profile)->failed()->create();
-
-        $this->withToken($this->tokenFor($profile->user, Channel::UserApp))
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.payment.data.status', 'succeeded');
-    }
-
-    #[Test]
-    public function a_trip_with_no_payment_shows_an_empty_payment(): void
-    {
-        $rider = User::factory()->create();
-        $trip = Trip::factory()->for($rider, 'rider')->completed()->create();
-
-        $this->withToken($this->tokenFor($rider, Channel::UserApp))
-            ->getJson(route('trips.show', $trip))
-            ->assertOk()
-            ->assertJsonPath('data.payment', ['data' => []]);
     }
 
     #[Test]

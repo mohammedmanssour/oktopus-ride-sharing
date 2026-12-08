@@ -25,12 +25,10 @@ class CreateBillingProfile
      */
     public function handle(User $user): BillingProfile
     {
-        if (! $user->billingProfile) {
-            $user->setRelation('billingProfile', $user->billingProfile()->createOrFirst());
-        }
+        $profile = BillingProfile::query()->createOrFirst(['user_id' => $user->id]);
 
-        Billing::customers()->ensure($user->billingProfile);
+        Billing::customers()->ensure($profile);
 
-        return $user->billingProfile;
+        return $profile;
     }
 }
