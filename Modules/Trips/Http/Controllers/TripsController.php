@@ -28,17 +28,18 @@ class TripsController extends Controller
     }
 
     /**
-     * The rider views their own trip at any status, with its driver. Another user's trip and a missing trip
+     * The rider views their own trip at any status, with its driver and its payments. Another user's trip and a missing trip
      * give the same 404.
      */
     public function show(Request $request, int $tripId): JsonResponse
     {
         $trip = $request->user()->trips()->findOrFail($tripId);
+        $trip->loadMissing('payments');
 
         return fractal()
             ->item($trip)
             ->transformWith(Trip::transformer())
-            ->parseIncludes('driver')
+            ->parseIncludes(['driver', 'payments'])
             ->respond();
     }
 }

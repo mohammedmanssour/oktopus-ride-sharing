@@ -3,9 +3,11 @@
 namespace Modules\Trips\Transformers;
 
 use Illuminate\Support\Carbon;
+use League\Fractal\Resource\Collection;
 use League\Fractal\Resource\Item;
 use League\Fractal\Resource\NullResource;
 use League\Fractal\TransformerAbstract;
+use Modules\Billing\Models\Payment;
 use Modules\Cities\Models\City;
 use Modules\Drivers\Transformers\DriverTransformer;
 use Modules\Trips\Models\Trip;
@@ -25,10 +27,10 @@ class TripTransformer extends TransformerAbstract
     /**
      * @var list<string>
      */
-    protected array $availableIncludes = ['driver', 'rider'];
+    protected array $availableIncludes = ['driver', 'rider', 'payments'];
 
     /**
-     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, matched_at: ?Carbon, departed_at: ?Carbon, picked_up_at: ?Carbon, completed_at: ?Carbon, final_fare: ?array<string, mixed>, cancelled_at: ?Carbon, cancellation_reason: ?array{code: string, message: string}, created_at: ?Carbon}
+     * @return array{id: int, status: string, pickup: array{latitude: float, longitude: float}, dropoff: array{latitude: float, longitude: float}, distance_metres: int, predicted_seconds: ?int, estimate: array<string, mixed>, estimate_is_approximate: bool, matched_at: ?Carbon, departed_at: ?Carbon, picked_up_at: ?Carbon, completed_at: ?Carbon, final_fare: ?array<string, mixed>, is_fully_paid: bool, is_partially_paid: bool, cancelled_at: ?Carbon, cancellation_reason: ?array{code: string, message: string}, created_at: ?Carbon}
      */
     public function transform(Trip $model): array
     {
@@ -52,6 +54,8 @@ class TripTransformer extends TransformerAbstract
             'picked_up_at' => $model->picked_up_at,
             'completed_at' => $model->completed_at,
             'final_fare' => $model->final_fare?->transform(),
+            'is_fully_paid' => $model->is_fully_paid,
+            'is_partially_paid' => $model->is_partially_paid,
             'cancelled_at' => $model->cancelled_at,
             'cancellation_reason' => $model->cancellation_reason?->transform(),
             'created_at' => $model->created_at,
@@ -86,5 +90,13 @@ class TripTransformer extends TransformerAbstract
         }
 
         return $this->item($model->rider, new PublicUserTransformer);
+    }
+
+    /**
+     * The payments of the trip, for its rider.
+     */
+    public function includePayments(Trip $model): Collection
+    {
+        return $this->collection($model->payments, Payment::transformer());
     }
 }

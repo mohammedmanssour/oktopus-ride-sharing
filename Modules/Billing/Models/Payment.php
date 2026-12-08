@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Modules\Billing\Collections\PaymentsCollection;
 use Modules\Billing\database\factories\PaymentFactory;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Transformers\PaymentTransformer;
 use Modules\Shared\Casts\Money as MoneyCast;
 use Modules\Shared\Support\Money;
 use Modules\Trips\Models\Trip;
@@ -107,6 +108,11 @@ class Payment extends Model
     public function idempotencyKey(string $request): string
     {
         return "payment-{$this->id}-{$request}";
+    }
+
+    public static function transformer(): PaymentTransformer
+    {
+        return new PaymentTransformer;
     }
 
     protected static function newFactory(): PaymentFactory

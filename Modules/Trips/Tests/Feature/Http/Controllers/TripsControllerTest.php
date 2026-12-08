@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Mockery;
+use Modules\Billing\Models\Payment;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
@@ -91,6 +92,8 @@ class TripsControllerTest extends TestCase
             'picked_up_at' => null,
             'completed_at' => null,
             'final_fare' => null,
+            'is_fully_paid' => false,
+            'is_partially_paid' => false,
             'cancelled_at' => null,
             'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
@@ -176,6 +179,8 @@ class TripsControllerTest extends TestCase
             'picked_up_at' => null,
             'completed_at' => null,
             'final_fare' => null,
+            'is_fully_paid' => false,
+            'is_partially_paid' => false,
             'cancelled_at' => null,
             'cancellation_reason' => null,
             'created_at' => '2027-03-10T10:00:00.000000Z',
@@ -455,6 +460,7 @@ class TripsControllerTest extends TestCase
             ->assertCreated()
             ->json();
         $requested['data']['driver'] = ['data' => []];
+        $requested['data']['payments'] = ['data' => []];
 
         $this->withToken($token)
             ->getJson(route('trips.show', $requested['data']['id']))
@@ -525,6 +531,64 @@ class TripsControllerTest extends TestCase
                 'formatted' => "AED\u{00A0}37.19",
             ])
             ->assertJsonPath('data.cancelled_at', null);
+    }
+
+    #[Test]
+    public function the_rider_views_a_fully_paid_trip_with_its_payment_and_never_the_providers_id(): void
+    {
+        $rider = User::factory()->create();
+        $trip = Trip::factory()->for($rider, 'rider')->completed()->create(['final_fare' => Money::fromInt(3719, new Currency('AED'))]);
+        $payment = Payment::factory()->succeeded()->create(['trip_id' => $trip->id, 'amount' => $trip->final_fare]);
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.is_fully_paid', true)
+            ->assertJsonPath('data.is_partially_paid', false)
+            ->assertJsonPath('data.payments', ['data' => [[
+                'id' => $payment->id,
+                'currency' => 'AED',
+                'amount' => [
+                    'raw' => '3719',
+                    'decimal' => 37.19,
+                    'currency' => 'AED',
+                    'formatted' => "AED\u{00A0}37.19",
+                ],
+                'status' => 'succeeded',
+                'created_at' => '2027-03-10T10:00:00.000000Z',
+            ]]]);
+    }
+
+    #[Test]
+    public function the_rider_views_a_partially_paid_trip_with_each_payment_and_its_status(): void
+    {
+        $rider = User::factory()->create();
+        $trip = Trip::factory()->for($rider, 'rider')->completed()->create(['final_fare' => Money::fromInt(3719, new Currency('AED'))]);
+        Payment::factory()->succeeded()->create(['trip_id' => $trip->id, 'amount' => Money::fromInt(2500, new Currency('AED'))]);
+        Payment::factory()->failed()->create(['trip_id' => $trip->id, 'amount' => Money::fromInt(1219, new Currency('AED'))]);
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.is_fully_paid', false)
+            ->assertJsonPath('data.is_partially_paid', true)
+            ->assertJsonPath('data.payments.data.0.status', 'succeeded')
+            ->assertJsonPath('data.payments.data.1.status', 'failed');
+    }
+
+    #[Test]
+    public function a_completed_trip_with_a_failed_payment_is_not_paid(): void
+    {
+        $rider = User::factory()->create();
+        $trip = Trip::factory()->for($rider, 'rider')->completed()->create();
+        Payment::factory()->failed()->create(['trip_id' => $trip->id, 'amount' => $trip->final_fare]);
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.show', $trip))
+            ->assertOk()
+            ->assertJsonPath('data.is_fully_paid', false)
+            ->assertJsonPath('data.is_partially_paid', false)
+            ->assertJsonPath('data.payments.data.0.status', 'failed');
     }
 
     #[Test]
