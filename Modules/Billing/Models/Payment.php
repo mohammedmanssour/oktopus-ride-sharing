@@ -100,6 +100,15 @@ class Payment extends Model
         return $this->hasMany(Refund::class);
     }
 
+    /**
+     * The key of one request to the payment provider for this payment: `authorize`, `pay` or `cancel`. The
+     * provider runs a request with the same key once.
+     */
+    public function idempotencyKey(string $request): string
+    {
+        return "payment-{$this->id}-{$request}";
+    }
+
     protected static function newFactory(): PaymentFactory
     {
         return PaymentFactory::new();

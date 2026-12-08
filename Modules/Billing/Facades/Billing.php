@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Facade;
 use Modules\Billing\Contracts\CustomersService;
 use Modules\Billing\Contracts\PaymentMethodsService;
 use Modules\Billing\Contracts\PaymentProvider;
+use Modules\Billing\Contracts\PaymentsService;
 
 /**
  * The payment provider that `billing.payments.provider` names (ADR 0008).
@@ -15,6 +16,7 @@ use Modules\Billing\Contracts\PaymentProvider;
  *
  * @method static CustomersService customers()
  * @method static PaymentMethodsService paymentMethods()
+ * @method static PaymentsService payments()
  *
  * @see PaymentProvider
  */
