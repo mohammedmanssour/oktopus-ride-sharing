@@ -5,6 +5,7 @@ namespace Modules\Trips\Tests\Unit\Actions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Billing\Exceptions\UnpaidTripException;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
@@ -240,7 +241,7 @@ class RequestTripTest extends TestCase
     }
 
     #[Test]
-    #[TestWith(['completed'])]
+    #[TestWith(['paid'])]
     #[TestWith(['cancelled'])]
     public function a_rider_whose_only_trip_is_closed_requests_again(string $state): void
     {
@@ -251,6 +252,22 @@ class RequestTripTest extends TestCase
 
         $this->assertSame(TripStatus::Requested, $trip->status);
         $this->assertSame(2, $rider->trips()->count());
+    }
+
+    #[Test]
+    public function a_rider_with_an_unpaid_trip_is_refused_without_calling_the_maps_provider_and_no_row_is_written(): void
+    {
+        $maps = $this->fakeMapsProvider();
+        $rider = $this->riderWithPaymentMethod();
+        Trip::factory()->for($rider, 'rider')->completed()->create();
+
+        $this->assertRefused(
+            UnpaidTripException::class,
+            fn () => RequestTrip::make()->handle($rider, $this->tripRequest(City::factory()->create(), 1_000)),
+        );
+
+        $maps->assertCalledTimes(0);
+        $this->assertSame(1, $rider->trips()->count());
     }
 
     /**

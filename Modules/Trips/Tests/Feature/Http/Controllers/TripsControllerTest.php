@@ -282,6 +282,22 @@ class TripsControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_rider_with_an_unpaid_trip_gets_422_and_the_maps_provider_is_not_called(): void
+    {
+        $maps = $this->fakeMapsProvider();
+        $rider = $this->riderWithPaymentMethod();
+        Trip::factory()->for($rider, 'rider')->completed()->create();
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->postJson(route('trips.store'), $this->payload(City::factory()->create(), dropoffLatitude: 0.111))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Pay for your last trip before you request a new trip.');
+
+        $maps->assertCalledTimes(0);
+        $this->assertSame(1, Trip::query()->count());
+    }
+
+    #[Test]
     public function a_trip_request_dispatches_trip_requested_once_with_the_new_trip(): void
     {
         Event::fake([TripRequested::class]);

@@ -3,6 +3,7 @@
 namespace Modules\Trips\database\factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Modules\Billing\Models\Payment;
 use Modules\Cities\Models\City;
 use Modules\Cities\Models\Tariff;
 use Modules\Shared\Support\Money;
@@ -101,6 +102,16 @@ class TripFactory extends Factory
             'completed_at' => now(),
             'final_fare' => fn (array $attributes): Money => Money::fromInt(fake()->numberBetween(1000, 5000), new Currency($attributes['currency'])),
         ]);
+    }
+
+    /**
+     * A completed trip whose final fare the rider paid with one succeeded payment.
+     */
+    public function paid(): static
+    {
+        return $this->completed()->afterCreating(function (Trip $trip): void {
+            Payment::factory()->succeeded()->create(['trip_id' => $trip->id, 'amount' => $trip->final_fare]);
+        });
     }
 
     /**

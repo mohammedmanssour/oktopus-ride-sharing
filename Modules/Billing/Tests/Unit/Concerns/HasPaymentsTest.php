@@ -82,6 +82,51 @@ class HasPaymentsTest extends TestCase
         $this->assertFalse($trip->is_partially_paid);
     }
 
+    /**
+     * The scope gives the same answer as `is_fully_paid` for a trip with a final fare.
+     *
+     * @param  list<int>  $succeededAmounts
+     */
+    #[Test]
+    #[TestWith([[], true], 'no payment')]
+    #[TestWith([[1200], true], 'one payment below the final fare')]
+    #[TestWith([[2000], false], 'one payment equal to the final fare')]
+    #[TestWith([[1500, 500], false], 'two payments that add up to the final fare')]
+    #[TestWith([[1500, 300], true], 'two payments below the final fare')]
+    public function the_scope_finds_a_trip_whose_succeeded_payments_do_not_cover_its_final_fare(array $succeededAmounts, bool $isFound): void
+    {
+        $trip = $this->completedTripWithFinalFare(2000);
+        $this->payment($this->completedTripWithFinalFare(9000), 9000, PaymentStatus::Succeeded);
+
+        foreach ($succeededAmounts as $amount) {
+            $this->payment($trip, $amount, PaymentStatus::Succeeded);
+        }
+
+        $this->assertSame($isFound ? [$trip->id] : [], Trip::query()->whereNotFullyPaid()->get()->modelKeys());
+    }
+
+    #[Test]
+    #[TestWith([PaymentStatus::Pending])]
+    #[TestWith([PaymentStatus::Authorized])]
+    #[TestWith([PaymentStatus::Released])]
+    #[TestWith([PaymentStatus::Failed])]
+    public function the_scope_counts_only_succeeded_payments(PaymentStatus $status): void
+    {
+        $trip = $this->completedTripWithFinalFare(2000);
+        $this->payment($trip, 2000, $status);
+
+        $this->assertSame([$trip->id], Trip::query()->whereNotFullyPaid()->get()->modelKeys());
+    }
+
+    #[Test]
+    public function the_scope_leaves_out_a_trip_without_a_final_fare(): void
+    {
+        Trip::factory()->matched()->create();
+        Trip::factory()->cancelled()->create();
+
+        $this->assertSame(0, Trip::query()->whereNotFullyPaid()->count());
+    }
+
     private function completedTripWithFinalFare(int $minorUnits): Trip
     {
         $trip = Trip::factory()->completed()->create();

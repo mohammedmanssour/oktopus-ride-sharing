@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Billing\Actions\CheckRiderMayRequestTrip;
+use Modules\Billing\Exceptions\PaymentMethodRequiredException;
+use Modules\Billing\Exceptions\UnpaidTripException;
 use Modules\Cities\Models\City;
 use Modules\Shared\Support\Distance;
 use Modules\Trips\Contracts\MapsProvider;
@@ -16,7 +18,6 @@ use Modules\Trips\Exceptions\JourneyUnavailableException;
 use Modules\Trips\Exceptions\NoRoadJourneyException;
 use Modules\Trips\Exceptions\OpenTripAsDriverException;
 use Modules\Trips\Exceptions\OpenTripExistsException;
-use Modules\Trips\Exceptions\PaymentMethodRequiredException;
 use Modules\Trips\Exceptions\TripDistanceOutOfRangeException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
@@ -30,7 +31,8 @@ use Throwable;
  * joins the points" is an answer, not a failure: it refuses the trip.
  *
  * An open trip, then an open trip the user drives (open point 17), then a rider Billing does not allow (no
- * default payment method), is refused before the maps provider call, so a refused request costs no call.
+ * default payment method), then a rider with a completed trip that is not fully paid, is refused before the
+ * maps provider call, so a refused request costs no call.
  * The distance limits apply to the distance in use: the road distance, or the straight-line distance during
  * the fallback.
  *
@@ -49,6 +51,7 @@ class RequestTrip
      * @throws OpenTripExistsException
      * @throws OpenTripAsDriverException
      * @throws PaymentMethodRequiredException
+     * @throws UnpaidTripException
      * @throws NoRoadJourneyException
      */
     public function handle(User $rider, TripRequestData $data): Trip
@@ -61,9 +64,7 @@ class RequestTrip
             throw new OpenTripAsDriverException;
         }
 
-        if (! CheckRiderMayRequestTrip::make()->handle($rider)) {
-            throw new PaymentMethodRequiredException;
-        }
+        CheckRiderMayRequestTrip::make()->handle($rider);
 
         try {
             $journey = $this->maps->journey($data->pickup, $data->dropoff);

@@ -1,11 +1,11 @@
 <?php
 
-namespace Modules\Trips\Exceptions;
+namespace Modules\Billing\Exceptions;
 
 use Modules\Shared\Exceptions\HTTPException;
 
 /**
- * Billing says the rider may not request a trip: they have no default payment method.
+ * The rider may not request a trip: they have no default payment method.
  */
 class PaymentMethodRequiredException extends HTTPException
 {

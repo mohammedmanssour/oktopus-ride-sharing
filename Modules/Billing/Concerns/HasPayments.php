@@ -2,9 +2,12 @@
 
 namespace Modules\Billing\Concerns;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Billing\Collections\PaymentsCollection;
+use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Models\Payment;
 use Modules\Shared\Support\Money;
 use Money\Currency;
@@ -25,6 +28,24 @@ trait HasPayments
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * Only the trips with a final fare that their succeeded payments do not cover. A trip without a final
+     * fare owes nothing yet, so the scope leaves it out.
+     *
+     * @param  Builder<static>  $query
+     */
+    #[Scope]
+    protected function whereNotFullyPaid(Builder $query): void
+    {
+        $paid = Payment::query()
+            ->selectRaw('coalesce(sum(amount), 0)')
+            ->whereColumn('payments.trip_id', $query->qualifyColumn('id'))
+            ->where('status', PaymentStatus::Succeeded);
+
+        $query->whereNotNull($query->qualifyColumn('final_fare'))
+            ->where($query->qualifyColumn('final_fare'), '>', $paid);
     }
 
     /**
