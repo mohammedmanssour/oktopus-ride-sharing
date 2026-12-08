@@ -1,20 +1,22 @@
 <?php
 
-namespace Modules\Billing\Tests\Unit\Actions;
+namespace Modules\Trips\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Modules\Billing\Actions\CheckRiderMayRequestTrip;
 use Modules\Billing\Exceptions\PaymentMethodRequiredException;
 use Modules\Billing\Exceptions\UnpaidTripException;
 use Modules\Billing\Models\BillingProfile;
 use Modules\Billing\Models\PaymentMethod;
+use Modules\Trips\Actions\RiderMayRequestTripValidator;
+use Modules\Trips\Exceptions\OpenTripAsDriverException;
+use Modules\Trips\Exceptions\OpenTripExistsException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
-class CheckRiderMayRequestTripTest extends TestCase
+class RiderMayRequestTripValidatorTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -23,7 +25,7 @@ class CheckRiderMayRequestTripTest extends TestCase
     {
         $this->expectException(PaymentMethodRequiredException::class);
 
-        CheckRiderMayRequestTrip::make()->handle(User::factory()->create());
+        RiderMayRequestTripValidator::make()->handle(User::factory()->create());
     }
 
     #[Test]
@@ -33,7 +35,7 @@ class CheckRiderMayRequestTripTest extends TestCase
 
         $this->expectException(PaymentMethodRequiredException::class);
 
-        CheckRiderMayRequestTrip::make()->handle($profile->user);
+        RiderMayRequestTripValidator::make()->handle($profile->user);
     }
 
     #[Test]
@@ -43,7 +45,7 @@ class CheckRiderMayRequestTripTest extends TestCase
         $profile = BillingProfile::factory()->withDefaultPaymentMethod()->create();
         PaymentMethod::factory()->for($profile)->create()->delete();
 
-        CheckRiderMayRequestTrip::make()->handle($profile->user);
+        RiderMayRequestTripValidator::make()->handle($profile->user);
     }
 
     #[Test]
@@ -53,7 +55,7 @@ class CheckRiderMayRequestTripTest extends TestCase
 
         $this->expectException(PaymentMethodRequiredException::class);
 
-        CheckRiderMayRequestTrip::make()->handle(User::factory()->create());
+        RiderMayRequestTripValidator::make()->handle(User::factory()->create());
     }
 
     #[Test]
@@ -64,7 +66,7 @@ class CheckRiderMayRequestTripTest extends TestCase
 
         $this->expectException(UnpaidTripException::class);
 
-        CheckRiderMayRequestTrip::make()->handle($rider);
+        RiderMayRequestTripValidator::make()->handle($rider);
     }
 
     #[Test]
@@ -74,7 +76,7 @@ class CheckRiderMayRequestTripTest extends TestCase
         $rider = BillingProfile::factory()->withDefaultPaymentMethod()->create()->user;
         Trip::factory()->for($rider, 'rider')->paid()->create();
 
-        CheckRiderMayRequestTrip::make()->handle($rider);
+        RiderMayRequestTripValidator::make()->handle($rider);
     }
 
     /**
@@ -88,6 +90,42 @@ class CheckRiderMayRequestTripTest extends TestCase
 
         $this->expectException(PaymentMethodRequiredException::class);
 
-        CheckRiderMayRequestTrip::make()->handle($rider);
+        RiderMayRequestTripValidator::make()->handle($rider);
+    }
+
+    #[Test]
+    public function a_rider_with_an_open_trip_may_not_request_a_trip(): void
+    {
+        $rider = BillingProfile::factory()->withDefaultPaymentMethod()->create()->user;
+        Trip::factory()->for($rider, 'rider')->matched()->create();
+
+        $this->expectException(OpenTripExistsException::class);
+
+        RiderMayRequestTripValidator::make()->handle($rider);
+    }
+
+    #[Test]
+    public function the_driver_of_an_open_trip_may_not_request_a_trip(): void
+    {
+        $user = BillingProfile::factory()->withDefaultPaymentMethod()->create()->user;
+        Trip::factory()->matched()->create(['driver_id' => $user->id]);
+
+        $this->expectException(OpenTripAsDriverException::class);
+
+        RiderMayRequestTripValidator::make()->handle($user);
+    }
+
+    /**
+     * The open trip is the first reason the rider reads.
+     */
+    #[Test]
+    public function a_rider_with_an_open_trip_and_no_default_reads_about_the_open_trip_first(): void
+    {
+        $rider = User::factory()->create();
+        Trip::factory()->for($rider, 'rider')->requested()->create();
+
+        $this->expectException(OpenTripExistsException::class);
+
+        RiderMayRequestTripValidator::make()->handle($rider);
     }
 }

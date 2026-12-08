@@ -6,7 +6,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Modules\Billing\Actions\CheckRiderMayRequestTrip;
 use Modules\Billing\Exceptions\PaymentMethodRequiredException;
 use Modules\Billing\Exceptions\UnpaidTripException;
 use Modules\Cities\Models\City;
@@ -30,9 +29,9 @@ use Throwable;
  * predicted duration, and its estimate is approximate. The fallback is logged with its reason. "No road
  * joins the points" is an answer, not a failure: it refuses the trip.
  *
- * An open trip, then an open trip the user drives (open point 17), then a rider Billing does not allow (no
- * default payment method), then a rider with a completed trip that is not fully paid, is refused before the
- * maps provider call, so a refused request costs no call.
+ * RiderMayRequestTripValidator refuses a rider before the maps provider call, so a refused request costs no
+ * call: an open trip, then an open trip the user drives (open point 17), then no default payment method, then
+ * a completed trip that is not fully paid.
  * The distance limits apply to the distance in use: the road distance, or the straight-line distance during
  * the fallback.
  *
@@ -56,15 +55,7 @@ class RequestTrip
      */
     public function handle(User $rider, TripRequestData $data): Trip
     {
-        if ($rider->hasOpenTrip()) {
-            throw new OpenTripExistsException;
-        }
-
-        if ($rider->hasOpenTripAsADriver()) {
-            throw new OpenTripAsDriverException;
-        }
-
-        CheckRiderMayRequestTrip::make()->handle($rider);
+        RiderMayRequestTripValidator::make()->handle($rider);
 
         try {
             $journey = $this->maps->journey($data->pickup, $data->dropoff);
