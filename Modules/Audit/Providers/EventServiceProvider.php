@@ -4,6 +4,7 @@ namespace Modules\Audit\Providers;
 
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
 use Modules\Audit\Listeners\RecordAdminAction;
+use Modules\Billing\Events\RefundCreated;
 use Modules\Cities\Events\CityCreated;
 use Modules\Cities\Events\CityUpdated;
 use Modules\Drivers\Events\DriverApplicationApproved;
@@ -24,6 +25,7 @@ class EventServiceProvider extends ServiceProvider
         CityUpdated::class => [RecordAdminAction::class],
         DriverApplicationApproved::class => [RecordAdminAction::class],
         DriverApplicationRejected::class => [RecordAdminAction::class],
+        RefundCreated::class => [RecordAdminAction::class],
     ];
 
     /**
