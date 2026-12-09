@@ -3,7 +3,6 @@
 namespace Modules\Billing\Models;
 
 use Illuminate\Database\Eloquent\Attributes\CollectedBy;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,17 +10,22 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Billing\Actions\AuthorizePayment;
 use Modules\Billing\Actions\CollectPayment;
+use Modules\Billing\Actions\RefundPayment;
 use Modules\Billing\Actions\ReleaseAuthorizedPayment;
 use Modules\Billing\Collections\PaymentsCollection;
+use Modules\Billing\Collections\RefundsCollection;
 use Modules\Billing\database\factories\PaymentFactory;
 use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
 use Modules\Billing\Exceptions\PaymentNotAuthorizedException;
+use Modules\Billing\Exceptions\PaymentNotRefundableException;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
+use Modules\Billing\Exceptions\RefundExceedsPaymentException;
 use Modules\Billing\Transformers\PaymentTransformer;
 use Modules\Shared\Casts\Money as MoneyCast;
 use Modules\Shared\Support\Money;
 use Modules\Trips\Models\Trip;
+use Money\Currency;
 
 /**
  * One payment of a trip, from one card of the rider's billing profile. A trip can have more than one.
@@ -39,7 +43,7 @@ use Modules\Trips\Models\Trip;
  * @property-read Trip $trip
  * @property-read BillingProfile $billingProfile
  * @property-read PaymentMethod $paymentMethod
- * @property-read Collection<int, Refund> $refunds
+ * @property-read RefundsCollection $refunds
  */
 #[CollectedBy(PaymentsCollection::class)]
 class Payment extends Model
@@ -153,6 +157,31 @@ class Payment extends Model
     public function cancel(): bool
     {
         return $this->update(['status' => PaymentStatus::Cancelled]);
+    }
+
+    /**
+     * Gives a part or all of the payment back to the rider. It throws no error of the provider: a refund the
+     * provider refused is deleted, and a refund with no answer has no provider's id.
+     *
+     * @throws PaymentNotRefundableException when the payment is not succeeded
+     * @throws RefundExceedsPaymentException when the amount is more than the payment has left
+     */
+    public function refund(Money $amount): Refund
+    {
+        return RefundPayment::make()->handle($this, $amount);
+    }
+
+    /**
+     * The sum of the refunds of the payment, also the ones with no answer from the provider yet. Zero for no
+     * refund. It reads the loaded relation.
+     */
+    public function getRefundedAmount(): Money
+    {
+        if ($this->refunds->isEmpty()) {
+            return Money::zero(new Currency($this->currency));
+        }
+
+        return $this->refunds->total();
     }
 
     public static function transformer(): PaymentTransformer

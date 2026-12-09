@@ -2,10 +2,13 @@
 
 namespace Modules\Billing\Models;
 
+use Illuminate\Database\Eloquent\Attributes\CollectedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Modules\Billing\Actions\ConfirmRefund;
+use Modules\Billing\Collections\RefundsCollection;
 use Modules\Billing\database\factories\RefundFactory;
 use Modules\Shared\Casts\Money as MoneyCast;
 use Modules\Shared\Support\Money;
@@ -22,6 +25,7 @@ use Modules\Shared\Support\Money;
  * @property ?Carbon $updated_at
  * @property-read Payment $payment
  */
+#[CollectedBy(RefundsCollection::class)]
 class Refund extends Model
 {
     /** @use HasFactory<RefundFactory> */
@@ -64,6 +68,15 @@ class Refund extends Model
     public function idempotencyKey(): string
     {
         return "refund-{$this->id}";
+    }
+
+    /**
+     * Asks the payment provider to make the refund, and writes the answer: the provider's id, or the refund is
+     * deleted after a clear refusal. It throws no error of the provider.
+     */
+    public function confirm(): static
+    {
+        return ConfirmRefund::make()->handle($this);
     }
 
     protected static function newFactory(): RefundFactory
