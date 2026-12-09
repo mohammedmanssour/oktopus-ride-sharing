@@ -18,4 +18,7 @@ enum PaymentStatus: string
 
     /** The provider refused. */
     case Failed = 'failed';
+
+    /** The app stopped the payment with no answer from the provider. The rider paid nothing through the app. */
+    case Cancelled = 'cancelled';
 }

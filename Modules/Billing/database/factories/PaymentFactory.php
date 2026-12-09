@@ -59,6 +59,11 @@ class PaymentFactory extends Factory
         return $this->state(['status' => PaymentStatus::Failed]);
     }
 
+    public function cancelled(): static
+    {
+        return $this->state(['status' => PaymentStatus::Cancelled]);
+    }
+
     /**
      * A payment the provider answered: it has the provider's id.
      */

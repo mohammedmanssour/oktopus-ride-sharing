@@ -66,6 +66,7 @@ class CancelPaymentTest extends TestCase
 
     #[Test]
     #[TestWith([PaymentStatus::Pending])]
+    #[TestWith([PaymentStatus::Cancelled])]
     #[TestWith([PaymentStatus::Succeeded])]
     #[TestWith([PaymentStatus::Released])]
     #[TestWith([PaymentStatus::Failed])]

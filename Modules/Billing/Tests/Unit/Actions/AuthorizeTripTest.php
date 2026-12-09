@@ -67,7 +67,7 @@ class AuthorizeTripTest extends TestCase
     }
 
     #[Test]
-    public function an_authorization_with_no_answer_stays_pending_and_is_an_error(): void
+    public function an_authorization_with_no_answer_is_a_cancelled_payment_and_an_error(): void
     {
         $trip = Trip::factory()->requested()->create(['rider_id' => $this->riderWithPaymentMethod()]);
         $this->provider->timesOut();
@@ -75,7 +75,7 @@ class AuthorizeTripTest extends TestCase
         $this->assertInstanceOf(PaymentProviderUnavailableException::class, $this->authorize($trip));
 
         $payment = Payment::query()->sole();
-        $this->assertSame(PaymentStatus::Pending, $payment->status);
+        $this->assertSame(PaymentStatus::Cancelled, $payment->status);
         $this->assertNull($payment->provider_reference_id);
     }
 

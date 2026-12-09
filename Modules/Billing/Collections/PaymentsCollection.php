@@ -33,6 +33,14 @@ class PaymentsCollection extends Collection
     }
 
     /**
+     * The payments that still wait for the provider to take their money: authorized or pending.
+     */
+    public function pendingCollection(): static
+    {
+        return $this->filter(fn (Payment $payment): bool => in_array($payment->status, [PaymentStatus::Authorized, PaymentStatus::Pending], true));
+    }
+
+    /**
      * The sum of the amounts, in the currency of the first payment. Zero in the app's currency for no payments.
      *
      * @throws DifferentCurrenciesException when the payments have more than one currency

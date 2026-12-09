@@ -5,20 +5,31 @@ namespace Modules\Billing\Actions;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Billing\Collections\PaymentsCollection;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Exceptions\PaymentMethodRequiredException;
+use Modules\Billing\Exceptions\TripOwesNothingException;
 use Modules\Billing\Models\Payment;
+use Modules\Shared\Support\Money;
 use Modules\Trips\Models\Trip;
 
 /**
- * The rider pays what a completed trip still owes: its final fare minus its succeeded payments, from the
- * rider's default payment method at this moment.
+ * The rider pays what a completed trip still owes: its final fare minus its succeeded payments.
  *
- * The payment is written first, as pending. Then CollectPayment sends it to the payment provider and writes
- * the answer on it. Inside a database transaction that waits for the commit, because a rollback cannot undo
- * money that moved. No error of the provider is thrown: the trip is complete, paid or not.
+ * The authorized payment of the trip pays first, from the money the provider reserved at the match:
  *
- * It is also the retry: a trip with a pending payment writes no new one, and the same payment goes to the
- * provider again with the same idempotency key, so the money moves once.
+ * - The final fare is less than the authorized amount: the amount of the payment goes down to the final
+ *   fare, and the provider frees the rest.
+ * - The final fare is more: the authorized payment pays its amount, and a second payment pays the rest. The
+ *   provider cannot take more than it authorized.
+ *
+ * A new payment is on the rider's default payment method at this moment. It is written first, as pending.
+ * Then CollectPayment sends each payment to the payment provider and writes the answer on it. Inside a
+ * database transaction that waits for the commit, because a rollback cannot undo money that moved. No error
+ * of the provider is thrown: the trip is complete, paid or not.
+ *
+ * It is also the retry: a pending or authorized payment goes to the provider again with the same
+ * idempotency key, so the money moves once, and the trip gets no new payment for that amount.
  */
 class ChargeTrip
 {
@@ -26,34 +37,70 @@ class ChargeTrip
         AsObject;
 
     /**
-     * @return ?Payment the payment that went to the provider; null when the trip owes nothing, or the rider has no default payment method
+     * @return PaymentsCollection the payments that went to the provider
+     *
+     * @throws TripOwesNothingException when the trip has no final fare, or is fully paid
+     * @throws PaymentMethodRequiredException when a new payment is necessary and the rider has no default payment method; a payment that waited still goes to the provider
      */
-    public function handle(Trip $trip): ?Payment
+    public function handle(Trip $trip): PaymentsCollection
     {
-        $payment = $trip->payments->pending()->first() ?? $this->writeThePayment($trip);
-
-        if (! $payment) {
-            return null;
+        if (! $trip->final_fare || $trip->is_fully_paid) {
+            throw new TripOwesNothingException($trip);
         }
 
-        DB::afterCommit(fn () => CollectPayment::make()->handle($payment));
+        $owed = $trip->final_fare->subtract($trip->getPaidAmount());
+        $payments = new PaymentsCollection;
+
+        if ($waiting = $trip->payments->pendingCollection()->first()) {
+            $payments->push($this->charge($this->limitAmountTo($waiting, $owed)));
+            $owed = $owed->subtract($waiting->amount);
+        }
+
+        if ($owed->isPositive()) {
+            $payments->push($this->charge($this->writeThePayment($trip, $owed)));
+        }
+
+        return $payments;
+    }
+
+    /**
+     * Sends the payment to the provider, after the commit when a database transaction is open.
+     */
+    private function charge(Payment $payment): Payment
+    {
+        DB::afterCommit(fn () => $payment->charge());
 
         return $payment;
     }
 
-    private function writeThePayment(Trip $trip): ?Payment
+    /**
+     * An authorized payment takes no more than the trip owes. No other amount changes.
+     */
+    private function limitAmountTo(Payment $payment, Money $owed): Payment
+    {
+        if ($payment->status === PaymentStatus::Authorized && $payment->amount->greaterThan($owed)) {
+            $payment->update(['amount' => $owed]);
+        }
+
+        return $payment;
+    }
+
+    /**
+     * @throws PaymentMethodRequiredException when the rider has no billing profile or no default payment method
+     */
+    private function writeThePayment(Trip $trip, Money $amount): Payment
     {
         $billingProfile = $trip->rider->billingProfile;
 
-        if ($trip->is_fully_paid || ! $trip->final_fare || ! $billingProfile?->defaultPaymentMethod) {
-            return null;
+        if (! $billingProfile?->defaultPaymentMethod) {
+            throw new PaymentMethodRequiredException;
         }
 
         return $trip->payments()->create([
             'billing_profile_id' => $billingProfile->id,
             'payment_method_id' => $billingProfile->default_payment_method_id,
             'currency' => $trip->currency,
-            'amount' => $trip->final_fare->subtract($trip->getPaidAmount()),
+            'amount' => $amount,
             'status' => PaymentStatus::Pending,
         ]);
     }

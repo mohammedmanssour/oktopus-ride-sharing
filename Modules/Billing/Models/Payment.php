@@ -9,9 +9,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Modules\Billing\Actions\AuthorizePayment;
+use Modules\Billing\Actions\CollectPayment;
 use Modules\Billing\Collections\PaymentsCollection;
 use Modules\Billing\database\factories\PaymentFactory;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
+use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Billing\Transformers\PaymentTransformer;
 use Modules\Shared\Casts\Money as MoneyCast;
 use Modules\Shared\Support\Money;
@@ -108,6 +112,34 @@ class Payment extends Model
     public function idempotencyKey(string $request): string
     {
         return "payment-{$this->id}-{$request}";
+    }
+
+    /**
+     * Asks the payment provider to reserve the amount, and writes the answer on the payment.
+     *
+     * @throws PaymentAuthorizationRefusedException on a clear refusal: the payment is failed
+     * @throws PaymentProviderUnavailableException when the provider gave no final answer: the payment is cancelled
+     */
+    public function authorize(): static
+    {
+        return AuthorizePayment::make()->handle($this);
+    }
+
+    /**
+     * Asks the payment provider to take the amount, and writes the answer on the payment. It throws no error
+     * of the provider.
+     */
+    public function charge(): static
+    {
+        return CollectPayment::make()->handle($this);
+    }
+
+    /**
+     * The app stops the payment with no answer from the provider. It sends nothing to the provider.
+     */
+    public function cancel(): bool
+    {
+        return $this->update(['status' => PaymentStatus::Cancelled]);
     }
 
     public static function transformer(): PaymentTransformer
