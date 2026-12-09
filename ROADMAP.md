@@ -518,16 +518,22 @@ Two rules apply from the first step of this phase.
 - Module: Trips. Features: F46, F47, F48.
 - Depends on: 22.
 - Build:
-  - A rider lists their trips, newest first, filtered by status, 20 for each page.
-  - A driver lists their trips in the same way.
-  - A receipt email to the rider after a completed trip, with the distance, the estimate, the final fare, and the payment status.
+  - A rider lists their trips: `GET /api/trips` (`TripsController@index`). Newest first, 20 for each page, each trip with its city and its payments.
+  - A driver lists the trips they accepted: `GET /api/driver/trips` (`Driver\TripsController@index`). Newest first, 20 for each page, each trip with its city and its rider, and no payments.
+  - Both lists take `status`, one trip status, and then show only the trips at that status.
+  - A receipt email to the rider when their trip becomes fully paid, with the distance, the estimate, the final fare, and the payment status. A queued listener in Trips sends it on `TripPaid`.
 - Rules:
-  - The status filter accepts only real states.
-  - Each list uses an index.
-  - Decided: the receipt is a reaction to `TripPaid` and `TripPaymentFailed`, not to `TripCompleted`. Reason: at completion the payment status is not known yet.
-  - The receipt is sent once, also after a retry.
-  - Amounts in the email are formatted from minor units with no float.
-- Done when: the query plan shows no full table scan with 100,000 trips in the table.
+  - The status filter accepts only real states. Another value gives 422.
+  - "Newest first" is by id.
+  - Each list uses an index: `trips (rider_id, id)` and `trips (driver_id, id)`. The status filter has no index of its own.
+  - Each list runs the same number of queries for one trip and for six.
+  - The rider's list uses `user-app`. The driver's list uses `driver-app` with no `active-driver`: a driver whose licence expired still reads their past trips.
+  - The driver's list shows only the trips the driver accepted. It shows no requested trip of another driver.
+  - Decided: the receipt is a reaction to `TripPaid` only, not to `TripCompleted` and not to `TripPaymentFailed`. Reason: at completion the payment status is not known yet, and a trip can get `TripPaymentFailed` and later `TripPaid`, so a receipt on both would be sent twice. After a refused payment the rider gets the failed-payment email (step 22), and the receipt after they pay.
+  - The receipt is sent once, also after a retry: Billing dispatches `TripPaid` once for a trip, and the job retries only when the send throws. The app stores no mark that it sent the receipt.
+  - The payment status in the receipt is always "Paid".
+  - Amounts in the email are formatted from minor units with no float. The distance is in kilometres with one decimal.
+- Done when: the query plan shows no full table scan with 100,000 trips in the table. A test writes the 100,000 trips and reads the plan of each query of both lists.
 
 #### Step 24: Refunds and the admin ledger
 
@@ -658,7 +664,7 @@ The table gives the step for each feature. User registration and user login come
 | F45 | Rider and driver can view a trip they are part of. Any driver can view a trip while it is requested. | 10, 18 |
 | F46 | Rider can list their trips, newest first, filtered by status, 20 per page. | 23 |
 | F47 | Driver can list their trips, newest first, filtered by status, 20 per page. | 23 |
-| F48 | System sends the rider a receipt email after a completed trip with the distance, the estimate, the final fare and the payment status. | 23 |
+| F48 | System sends the rider a receipt email when a completed trip is fully paid, with the distance, the estimate, the final fare and the payment status. | 23 |
 | F49 | System moves a trip only along the allowed path: requested, matched, en route, in progress, completed; or cancelled from requested, matched or en route. | 17 |
 
 ### Billing
