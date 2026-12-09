@@ -14,6 +14,7 @@ class RouteServiceProvider extends ServiceProvider
     {
         $this->mapApiRoutes();
         $this->mapDriverApiRoutes();
+        $this->mapAdminApiRoutes();
     }
 
     /**
@@ -33,5 +34,16 @@ class RouteServiceProvider extends ServiceProvider
             ->prefix('api/driver')
             ->name('driver.')
             ->group(module_path('Trips', 'routes/driver.api.php'));
+    }
+
+    /**
+     * Define the admin panel's "api" routes, under /api/admin.
+     */
+    protected function mapAdminApiRoutes(): void
+    {
+        Route::middleware('api')
+            ->prefix('api/admin')
+            ->name('admin.')
+            ->group(module_path('Trips', 'routes/admin.api.php'));
     }
 }
