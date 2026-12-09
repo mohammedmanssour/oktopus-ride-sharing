@@ -2,6 +2,7 @@
 
 namespace Modules\Billing\Listeners;
 
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Arr;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Events\WebhookReceived;
@@ -12,11 +13,20 @@ use Modules\Billing\Models\BillingProfile;
 
 /**
  * Keeps riders' saved cards in step with Stripe, from the webhooks that reach Cashier's `/stripe/webhook`
- * route (which checks the signature). It runs in the request: when an Action throws, Stripe gets a 5xx and
- * sends the event again, and both Actions are safe to run twice. Other event types are left to Cashier.
+ * route (which checks the signature). Other event types are left to Cashier.
+ *
+ * It is queued: Stripe gets its answer at once, and the event is processed in the background. When an Action
+ * throws, the job runs again.
+ *
+ * Both Actions are safe to run twice, so a second delivery of the same event changes nothing.
  */
-class SyncStripePaymentMethods
+class SyncStripePaymentMethods implements ShouldQueue
 {
+    /**
+     * The number of times the job may be attempted.
+     */
+    public int $tries = 3;
+
     public function handle(WebhookReceived $event): void
     {
         $paymentMethod = Arr::get($event->payload, 'data.object', []);

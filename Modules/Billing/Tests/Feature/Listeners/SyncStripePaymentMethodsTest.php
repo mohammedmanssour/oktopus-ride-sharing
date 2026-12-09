@@ -2,8 +2,11 @@
 
 namespace Modules\Billing\Tests\Feature\Listeners;
 
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Modules\Billing\Listeners\SyncStripePaymentMethods;
 use Modules\Billing\Models\BillingProfile;
 use Modules\Billing\Models\PaymentMethod;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
@@ -12,6 +15,8 @@ use Tests\TestCase;
 
 /**
  * Stripe's payment method webhooks, sent signed to Cashier's `/stripe/webhook` route from recorded payloads.
+ * The queue is sync here, so the queued listener runs in the request, and an error of the job shows as the
+ * answer of the request.
  * The payment provider behind the Actions is the fake, so a default change calls no outside service.
  */
 class SyncStripePaymentMethodsTest extends TestCase
@@ -87,7 +92,7 @@ class SyncStripePaymentMethodsTest extends TestCase
     }
 
     #[Test]
-    public function a_provider_failure_while_making_the_first_card_the_default_fails_the_webhook_so_stripe_sends_it_again(): void
+    public function a_provider_failure_while_making_the_first_card_the_default_fails_the_job_and_the_next_try_saves_the_card(): void
     {
         $profile = BillingProfile::factory()->create(['stripe_id' => self::Customer]);
         $this->fakePaymentProvider()->paymentMethods()->fails();
@@ -165,7 +170,7 @@ class SyncStripePaymentMethodsTest extends TestCase
     }
 
     #[Test]
-    public function a_provider_failure_while_handing_on_the_default_changes_nothing_so_stripe_sends_it_again(): void
+    public function a_provider_failure_while_handing_on_the_default_changes_nothing_and_the_next_try_removes_the_card(): void
     {
         $profile = BillingProfile::factory()->create(['stripe_id' => self::Customer]);
         $newest = PaymentMethod::factory()->for($profile)->create();
@@ -195,6 +200,18 @@ class SyncStripePaymentMethodsTest extends TestCase
         $this->sendWebhook('payment-method-detached')->assertOk();
 
         $this->assertEquals($deletedAt, $card->refresh()->deleted_at);
+    }
+
+    #[Test]
+    public function the_listener_is_queued_so_stripe_gets_its_answer_before_the_event_is_processed(): void
+    {
+        Queue::fake([CallQueuedListener::class]);
+        BillingProfile::factory()->create(['stripe_id' => self::Customer]);
+
+        $this->sendWebhook('payment-method-attached')->assertOk();
+
+        Queue::assertPushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === SyncStripePaymentMethods::class);
+        $this->assertSame(0, PaymentMethod::query()->count());
     }
 
     #[Test]
