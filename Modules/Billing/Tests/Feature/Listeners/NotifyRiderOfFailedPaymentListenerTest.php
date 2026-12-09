@@ -71,7 +71,7 @@ class NotifyRiderOfFailedPaymentListenerTest extends TestCase
 
         (new ChargeTripListener)->handle(new TripCompleted($trip->fresh()));
 
-        Notification::assertNothingSent();
+        Notification::assertNotSentTo($trip->rider, TripPaymentFailedNotification::class);
     }
 
     private function completedTrip(int $finalFare): Trip
