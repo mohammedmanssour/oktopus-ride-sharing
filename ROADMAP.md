@@ -441,7 +441,7 @@ Two rules apply from the first step of this phase.
 - Build:
   - The `payments` and `refunds` tables, and the idempotency key rule above.
   - `Billing::payments()` with three requests: authorize, pay and release. `pay` captures an authorized payment, and charges the card for any other payment.
-  - When the driver completes a trip, the app charges the final fare to the rider's default payment method. The charge runs inside the completion request, after the completion is saved (`ChargeTrip`, then `CollectPayment`).
+  - When the driver completes a trip, the app charges the final fare to the rider's default payment method. The charge runs after the completion is saved (`ChargeTrip`, then `CollectPayment`). Step 21 moves it to the queue.
   - The rider views the payment status of a trip: `is_fully_paid` and `is_partially_paid` on every trip answer, and the list of payments on the rider's view of one trip.
   - The question "may this rider request a trip?" has four rules, in this order: no open trip, no open trip as a driver, a default payment method, and no completed trip that is not fully paid (`RiderMayRequestTripValidator`). Each rule has its own error.
 - Rules:
@@ -461,7 +461,7 @@ Two rules apply from the first step of this phase.
   - When a driver accepts, the app authorizes the estimate on the rider's default payment method (`AuthorizeTrip`, then `AuthorizePayment`). This is a question: the match needs the answer now. The authorization runs after the checks of the match and before its transaction.
   - When the authorization fails, the trip stays requested, the driver stays online, and the driver gets a clear error: 422, "The rider's payment method was refused. You cannot accept this trip."
   - At completion, the app takes the final fare from the authorized payment (`ChargeTrip`). When the final fare is below the authorized amount, the amount of the payment goes down to the final fare. When the final fare is above it, the authorized payment pays its amount and a second payment pays the rest, from the rider's default payment method at completion.
-  - At cancellation, the app releases the authorized payment (`ReleaseAuthorizedPaymentListener` on `TripCancelled`, then `ReleaseAuthorizedPayment`). The release runs inside the cancel request.
+  - At cancellation, the app releases the authorized payment (`ReleaseAuthorizedPaymentListener` on `TripCancelled`, then `ReleaseAuthorizedPayment`). Step 21 moves the release to the queue.
 - Rules:
   - A trip never has two authorized payments that stay. A driver who loses the race for a trip gets their payment released.
   - A match never exists without an authorized payment.
@@ -472,19 +472,21 @@ Two rules apply from the first step of this phase.
   - Authorize, pay and release each carry their own key.
 - Done when: a rider with a declined card cannot get a match; the trip stays requested and the driver stays online.
 
-#### Step 21: Capture and release in the background
+#### Step 21: Charge and release in the background
 
 - Module: Billing, with Trips. Features: F53, F54.
 - Depends on: 20.
 - Build:
-  - Trips publishes `trip completed` and `trip cancelled`. Each event carries what Billing needs.
-  - Billing listens in the background. It captures on completion and releases on cancellation.
-  - Billing publishes `trip paid` after a successful capture.
-  - The hold at accept stays a question. It does not move to the background.
+  - Trips dispatches `TripCompleted` and `TripCancelled` from its controllers. Each event carries the trip.
+  - Billing listens on the queue. `ChargeTripListener` charges the trip on `TripCompleted` (`ChargeTrip`). `ReleaseAuthorizedPaymentListener` releases the authorized payment on `TripCancelled`.
+  - Billing dispatches `TripPaid` when a charge makes the trip fully paid.
+  - The authorization at accept stays a question. It does not move to the background. The release after a match that failed also stays inside the accept request.
 - Rules:
   - Trips completes and cancels a trip with no call to the provider.
-  - Each listener is safe to run twice. A test runs each one twice and finds one capture or one release in the ledger and at the provider.
-  - A worker that stops during a capture loses no charge and makes no second charge.
+  - Each listener is safe to run twice. A test runs each one twice and finds one payment or one release at the provider. A second run of the charge finds the trip fully paid, charges nothing, and dispatches no second `TripPaid`.
+  - A worker that stops during a charge loses no payment and makes no second one: the job runs again, up to three times, and a payment that still waits goes to the provider again with the same key.
+  - A worker that stops after the provider took the money and before `TripPaid` loses the event: the next run finds the trip fully paid and returns.
+  - An error of `ChargeTrip` fails the job. An error of a release is reported, and the payment stays authorized; nothing tries the release again.
 - Done when: with a slow provider and with a failed provider, the driver still completes and cancels a trip without a wait.
 
 #### Step 22: Webhooks and unpaid trips
