@@ -48,8 +48,10 @@ class TripsControllerTest extends TestCase
             ->assertJsonCount(2, 'data.payments.data.1.refunds.data')
             ->assertJsonPath('data.payments.data.1.refunds.data.0.id', $first->id)
             ->assertJsonPath('data.payments.data.1.refunds.data.0.amount.raw', '500')
+            ->assertJsonPath('data.payments.data.1.refunds.data.0.is_confirmed', true)
             ->assertJsonPath('data.payments.data.1.refunds.data.1.id', $second->id)
-            ->assertJsonPath('data.payments.data.1.refunds.data.1.amount.raw', '300');
+            ->assertJsonPath('data.payments.data.1.refunds.data.1.amount.raw', '300')
+            ->assertJsonPath('data.payments.data.1.refunds.data.1.is_confirmed', false);
 
         $this->assertStringNotContainsString($succeeded->provider_reference_id, $response->getContent());
         $this->assertStringNotContainsString($first->provider_reference_id, $response->getContent());

@@ -550,12 +550,14 @@ Two rules apply from the first step of this phase.
   - Decided: a refund has no status column. The refund is written first, with no provider's id. The provider gets it after the commit, with the key `refund-{id}` (`ConfirmRefund`).
     - The provider accepts: the refund gets the provider's id. A Stripe refund that is `pending` counts as accepted.
     - The provider refuses: the refund is deleted, and the admin gets 422, "The payment provider refused the refund."
-    - No answer: the refund stays with no provider's id and counts in the total. The admin gets 503. Nothing sends it again.
+    - No answer: the refund stays with no provider's id and counts in the total. The admin gets 503.
+  - An admin sends a refund with no answer again: `POST /api/admin/refunds/{refund}/confirmation`, with no body (`Admin\RefundConfirmationsController@store`, `RetryRefund`). The request carries the same key, so the money moves once. A refund the provider already accepted gives 409. The refund row is locked during the request. It leaves no audit entry.
+  - A refund shows `is_confirmed`: whether the provider accepted it.
   - Decided: the reason is in the audit entry only. The refund row and the audit entry (`refund.created`) are in one transaction. The audit entry is written before the provider answers, so the entry of a refund the provider refused stays.
   - Decided: the app takes no idempotency key from the client. Two equal part refunds from a double submit are two refunds; only the rule on the total limits them.
   - No webhook changes a refund (step 22).
   - A refund the provider accepted dispatches `PaymentRefunded`, with the refund. Step 26 uses it.
-  - The admin view shows no provider's id and no reason.
+  - The admin view shows no provider's id and no reason. It shows `is_confirmed` for each refund.
 - Done when: a refund of 120 percent is refused, and leaves no refund and no audit entry.
 
 ---

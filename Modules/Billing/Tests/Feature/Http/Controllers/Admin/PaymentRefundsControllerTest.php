@@ -56,6 +56,7 @@ class PaymentRefundsControllerTest extends TestCase
             ->assertJsonPath('data.payment_id', $payment->id)
             ->assertJsonPath('data.currency', 'AED')
             ->assertJsonPath('data.amount.raw', '500')
+            ->assertJsonPath('data.is_confirmed', true)
             ->assertJsonMissingPath('data.provider_reference_id');
         Event::assertDispatchedTimes(PaymentRefunded::class, 1);
         Event::assertDispatched(PaymentRefunded::class, fn (PaymentRefunded $event): bool => $event->refund->is($refund));
