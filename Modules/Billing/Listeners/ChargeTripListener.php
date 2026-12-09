@@ -40,7 +40,7 @@ class ChargeTripListener implements ShouldQueue
             return;
         }
 
-        if ($payments->failed()->isNotEmpty()) {
+        if ($payments->hasFailedPayments()) {
             event(new TripPaymentFailed($event->trip));
         }
     }

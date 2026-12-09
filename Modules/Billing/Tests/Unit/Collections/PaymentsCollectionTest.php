@@ -29,6 +29,17 @@ class PaymentsCollectionTest extends TestCase
     }
 
     #[Test]
+    public function has_failed_payments_is_true_only_with_a_failed_payment(): void
+    {
+        Payment::factory()->succeeded()->create();
+        Payment::factory()->cancelled()->create();
+        $this->assertFalse(Payment::query()->get()->hasFailedPayments());
+
+        Payment::factory()->failed()->create();
+        $this->assertTrue(Payment::query()->get()->hasFailedPayments());
+    }
+
+    #[Test]
     public function total_is_the_sum_in_the_currency_of_the_first_payment(): void
     {
         $this->payment(1500, 'EUR');

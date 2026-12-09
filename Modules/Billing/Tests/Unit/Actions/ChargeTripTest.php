@@ -9,6 +9,7 @@ use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentMethodRequiredException;
 use Modules\Billing\Exceptions\TripOwesNothingException;
 use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\PaymentMethod;
 use Modules\Billing\Payments\FakePayments;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
@@ -280,6 +281,20 @@ class ChargeTripTest extends TestCase
             $this->assertSame(PaymentStatus::Succeeded, $authorized->fresh()->status);
             $this->assertSame(1, Payment::query()->count());
         }
+    }
+
+    #[Test]
+    public function a_new_payment_is_on_the_given_payment_method_and_not_on_the_default(): void
+    {
+        $trip = $this->completedTrip(2000);
+        $billingProfile = $trip->rider->billingProfile;
+        $chosen = PaymentMethod::factory()->for($billingProfile)->create();
+
+        $payment = ChargeTrip::make()->handle($trip, $chosen)->sole();
+
+        $this->assertSame($chosen->id, $payment->payment_method_id);
+        $this->assertSame($billingProfile->id, $payment->billing_profile_id);
+        $this->assertSame(PaymentStatus::Succeeded, $payment->status);
     }
 
     #[Test]

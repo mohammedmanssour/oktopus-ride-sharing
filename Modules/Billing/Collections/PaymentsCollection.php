@@ -41,6 +41,14 @@ class PaymentsCollection extends Collection
     }
 
     /**
+     * Whether the provider refused one payment or more.
+     */
+    public function hasFailedPayments(): bool
+    {
+        return $this->failed()->isNotEmpty();
+    }
+
+    /**
      * The payments with no answer from the provider yet.
      */
     public function pending(): static

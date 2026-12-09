@@ -10,6 +10,7 @@ use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentMethodRequiredException;
 use Modules\Billing\Exceptions\TripOwesNothingException;
 use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\PaymentMethod;
 use Modules\Shared\Support\Money;
 use Modules\Trips\Models\Trip;
 
@@ -23,7 +24,8 @@ use Modules\Trips\Models\Trip;
  * - The final fare is more: the authorized payment pays its amount, and a second payment pays the rest. The
  *   provider cannot take more than it authorized.
  *
- * A new payment is on the rider's default payment method at this moment. It is written first, as pending.
+ * A new payment is on the given payment method, or on the rider's default payment method at this moment. It
+ * is written first, as pending.
  * Then CollectPayment sends each payment to the payment provider and writes the answer on it. Inside a
  * database transaction that waits for the commit, because a rollback cannot undo money that moved. No error
  * of the provider is thrown: the trip is complete, paid or not.
@@ -37,12 +39,13 @@ class ChargeTrip
         AsObject;
 
     /**
+     * @param  ?PaymentMethod  $paymentMethod  the card of a new payment; without it, the rider's default payment method
      * @return PaymentsCollection the payments that went to the provider
      *
      * @throws TripOwesNothingException when the trip has no final fare, or is fully paid
-     * @throws PaymentMethodRequiredException when a new payment is necessary and the rider has no default payment method; a payment that waited still goes to the provider
+     * @throws PaymentMethodRequiredException when a new payment is necessary, no payment method is given and the rider has no default payment method; a payment that waited still goes to the provider
      */
-    public function handle(Trip $trip): PaymentsCollection
+    public function handle(Trip $trip, ?PaymentMethod $paymentMethod = null): PaymentsCollection
     {
         if (! $trip->final_fare || $trip->is_fully_paid) {
             throw new TripOwesNothingException($trip);
@@ -57,7 +60,7 @@ class ChargeTrip
         }
 
         if ($owed->isPositive()) {
-            $payments->push($this->charge($this->writeThePayment($trip, $owed)));
+            $payments->push($this->charge($this->writeThePayment($trip, $owed, $paymentMethod)));
         }
 
         return $payments;
@@ -86,19 +89,19 @@ class ChargeTrip
     }
 
     /**
-     * @throws PaymentMethodRequiredException when the rider has no billing profile or no default payment method
+     * @throws PaymentMethodRequiredException when no payment method is given, and the rider has no billing profile or no default payment method
      */
-    private function writeThePayment(Trip $trip, Money $amount): Payment
+    private function writeThePayment(Trip $trip, Money $amount, ?PaymentMethod $paymentMethod): Payment
     {
-        $billingProfile = $trip->rider->billingProfile;
+        $paymentMethod ??= $trip->rider->billingProfile?->defaultPaymentMethod;
 
-        if (! $billingProfile?->defaultPaymentMethod) {
+        if (! $paymentMethod) {
             throw new PaymentMethodRequiredException;
         }
 
         return $trip->payments()->create([
-            'billing_profile_id' => $billingProfile->id,
-            'payment_method_id' => $billingProfile->default_payment_method_id,
+            'billing_profile_id' => $paymentMethod->billing_profile_id,
+            'payment_method_id' => $paymentMethod->id,
             'currency' => $trip->currency,
             'amount' => $amount,
             'status' => PaymentStatus::Pending,
