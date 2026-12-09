@@ -10,6 +10,7 @@ use Modules\Billing\Exceptions\PaymentRefusedException;
 use Modules\Billing\Models\BillingProfile;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Models\PaymentMethod;
+use Modules\Billing\Models\Refund;
 use Modules\Billing\Payments\StripePayments;
 use Modules\Shared\Support\Money;
 use Money\Currency;
@@ -23,7 +24,9 @@ use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\RateLimitException;
 use Stripe\Exception\UnknownApiErrorException;
 use Stripe\PaymentIntent;
+use Stripe\Refund as StripeRefund;
 use Stripe\Service\PaymentIntentService;
+use Stripe\Service\RefundService;
 use Stripe\StripeClient;
 use Tests\TestCase;
 
@@ -317,6 +320,82 @@ class StripePaymentsTest extends TestCase
         (new StripePayments)->release($payment);
     }
 
+    #[Test]
+    #[TestWith(['succeeded'])]
+    #[TestWith(['pending'])]
+    public function a_refund_is_one_stripe_refund_of_the_payment_intent_with_the_idempotency_key(string $status): void
+    {
+        $refund = $this->refundOf(700);
+        $stripe = $this->fakeStripe();
+        $stripe->refunds->shouldReceive('create')
+            ->once()
+            ->with(['payment_intent' => 'pi_3QxTestPaymentIntent', 'amount' => 700], ['idempotency_key' => "refund-{$refund->id}"])
+            ->andReturn(StripeRefund::constructFrom([...$this->fixture('refund'), 'status' => $status]));
+
+        $this->assertSame('re_3QxTestRefund', (new StripePayments)->refund($refund));
+    }
+
+    #[Test]
+    #[TestWith(['amount_too_large'])]
+    #[TestWith(['charge_already_refunded'])]
+    #[TestWith(['charge_disputed'])]
+    #[TestWith(['charge_not_refundable'])]
+    #[TestWith(['refund_disputed_payment'])]
+    public function a_refund_stripe_will_never_make_is_a_refusal_with_stripes_code(string $code): void
+    {
+        $refund = $this->refundOf(700);
+        $stripe = $this->fakeStripe();
+        $stripe->refunds->shouldReceive('create')
+            ->once()
+            ->andThrow(InvalidRequestException::factory('This refund cannot be made.', 400, stripeCode: $code));
+
+        $refusal = $this->refusalOf(fn () => (new StripePayments)->refund($refund));
+
+        $this->assertSame($code, $refusal->failureCode);
+    }
+
+    #[Test]
+    #[TestWith(['failed', 'expired_or_canceled_card', 'expired_or_canceled_card'])]
+    #[TestWith(['canceled', null, 'canceled'])]
+    public function a_refund_that_stripe_answers_as_failed_or_canceled_is_a_refusal(string $status, ?string $failureReason, string $code): void
+    {
+        $refund = $this->refundOf(700);
+        $stripe = $this->fakeStripe();
+        $stripe->refunds->shouldReceive('create')
+            ->once()
+            ->andReturn(StripeRefund::constructFrom([...$this->fixture('refund'), 'status' => $status, 'failure_reason' => $failureReason]));
+
+        $refusal = $this->refusalOf(fn () => (new StripePayments)->refund($refund));
+
+        $this->assertSame($code, $refusal->failureCode);
+    }
+
+    #[Test]
+    public function any_other_failure_of_a_refund_leaves_the_result_unknown(): void
+    {
+        $refund = $this->refundOf(700);
+        $stripe = $this->fakeStripe();
+        $stripe->refunds->shouldReceive('create')->once()->andThrow(ApiConnectionException::factory('Request timed out.'));
+
+        $this->expectException(PaymentProviderUnavailableException::class);
+
+        (new StripePayments)->refund($refund);
+    }
+
+    #[Test]
+    public function a_refund_that_waits_for_an_action_leaves_the_result_unknown(): void
+    {
+        $refund = $this->refundOf(700);
+        $stripe = $this->fakeStripe();
+        $stripe->refunds->shouldReceive('create')
+            ->once()
+            ->andReturn(StripeRefund::constructFrom([...$this->fixture('refund'), 'status' => 'requires_action']));
+
+        $this->expectException(PaymentProviderUnavailableException::class);
+
+        (new StripePayments)->refund($refund);
+    }
+
     /**
      * @param  callable(): mixed  $request
      */
@@ -353,6 +432,23 @@ class StripePaymentsTest extends TestCase
     }
 
     /**
+     * A refund with no answer yet, of a succeeded payment of 3,719.
+     */
+    private function refundOf(int $minorUnits): Refund
+    {
+        $payment = Payment::factory()->succeeded()->create([
+            'currency' => 'AED',
+            'amount' => Money::fromInt(3719, new Currency('AED')),
+            'provider_reference_id' => 'pi_3QxTestPaymentIntent',
+        ]);
+
+        return Refund::factory()->for($payment)->create([
+            'amount' => Money::fromInt($minorUnits, new Currency('AED')),
+            'provider_reference_id' => null,
+        ]);
+    }
+
+    /**
      * A card error as the Stripe SDK builds it from the recorded error body.
      */
     private function cardError(string $fixture): CardException
@@ -372,12 +468,13 @@ class StripePaymentsTest extends TestCase
      * Puts a mock Stripe client in the container, with a mock service. `Cashier::stripe()` resolves the client
      * with parameters, so it needs a binding, not an instance.
      *
-     * @return StripeClient&MockInterface its `paymentIntents` is a Mockery mock
+     * @return StripeClient&MockInterface its `paymentIntents` and its `refunds` are Mockery mocks
      */
     private function fakeStripe(): StripeClient&MockInterface
     {
         $client = Mockery::mock(StripeClient::class);
         $client->paymentIntents = Mockery::mock(PaymentIntentService::class);
+        $client->refunds = Mockery::mock(RefundService::class);
 
         $this->app->bind(StripeClient::class, fn (): StripeClient => $client);
 

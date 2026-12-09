@@ -8,15 +8,18 @@ use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Billing\Exceptions\PaymentRefusedException;
 use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\Refund;
+use Stripe\ErrorObject;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\CardException;
 use Stripe\PaymentIntent;
+use Stripe\Refund as StripeRefund;
 
 /**
  * Payments at Stripe: one PaymentIntent for each payment, confirmed at once and off-session, because the
  * rider is not in the user app when a driver accepts or when the trip completes. An authorization is a
  * PaymentIntent with manual capture; the payment of an authorized payment captures it, and the release
- * cancels it. The idempotency key goes in Stripe's `Idempotency-Key` header.
+ * cancels it. A refund is one Stripe Refund of the PaymentIntent. The idempotency key goes in Stripe's `Idempotency-Key` header.
  *
  * It calls the Stripe client directly, not Cashier's `charge()`: Cashier turns a payment that needs an
  * action into an exception with no failure code, and takes no clear place for the key.
@@ -37,6 +40,20 @@ class StripePayments implements PaymentsService
      * @var list<string>
      */
     private const array AuthorizationIsGone = ['payment_intent_unexpected_state', 'charge_expired_for_capture'];
+
+    /**
+     * Stripe's error codes for a refund it will never make: the payment has no money left to give back, or
+     * it is disputed. The answer is final, so it is a clear refusal.
+     *
+     * @var list<string>
+     */
+    private const array RefundIsImpossible = [
+        ErrorObject::CODE_AMOUNT_TOO_LARGE,
+        ErrorObject::CODE_CHARGE_ALREADY_REFUNDED,
+        ErrorObject::CODE_CHARGE_DISPUTED,
+        ErrorObject::CODE_CHARGE_NOT_REFUNDABLE,
+        ErrorObject::CODE_REFUND_DISPUTED_PAYMENT,
+    ];
 
     public function authorize(Payment $payment): string
     {
@@ -65,6 +82,32 @@ class StripePayments implements PaymentsService
         if ($intent->status !== PaymentIntent::STATUS_CANCELED) {
             throw new PaymentProviderUnavailableException;
         }
+    }
+
+    /**
+     * One Stripe Refund of the payment's PaymentIntent. A refund that Stripe accepted is succeeded or pending:
+     * a pending refund is on its way to the card.
+     */
+    public function refund(Refund $refund): string
+    {
+        $payment = $refund->payment;
+
+        try {
+            $stripeRefund = Cashier::stripe()->refunds->create([
+                'payment_intent' => $payment->provider_reference_id,
+                'amount' => (int) $refund->amount->getAmount(),
+            ], ['idempotency_key' => $refund->idempotencyKey()]);
+        } catch (ApiErrorException $exception) {
+            throw in_array($exception->getStripeCode(), self::RefundIsImpossible, true)
+                ? new PaymentRefusedException($exception->getStripeCode(), $payment->provider_reference_id)
+                : new PaymentProviderUnavailableException($exception);
+        }
+
+        return match ($stripeRefund->status) {
+            StripeRefund::STATUS_SUCCEEDED, StripeRefund::STATUS_PENDING => $stripeRefund->id,
+            StripeRefund::STATUS_FAILED, StripeRefund::STATUS_CANCELED => throw new PaymentRefusedException($stripeRefund->failure_reason ?? $stripeRefund->status, $stripeRefund->id),
+            default => throw new PaymentProviderUnavailableException,
+        };
     }
 
     /**

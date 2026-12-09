@@ -5,10 +5,12 @@ namespace Modules\Billing\Contracts;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Billing\Exceptions\PaymentRefusedException;
 use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\Refund;
 
 /**
  * Payments at the payment provider. Each method takes the payment row: its billing profile, its card and its
- * amount say what to ask. The service changes no row: the caller writes the answer on the payment.
+ * amount say what to ask. A refund takes the refund row: its payment and its amount. The service changes no
+ * row: the caller writes the answer on the payment or the refund.
  *
  * Every request carries the payment's idempotency key for that request. The provider runs a request with
  * the same key once, so a second call for the same payment moves no more money.
@@ -45,4 +47,15 @@ interface PaymentsService
      * @throws PaymentProviderUnavailableException when the provider gave no final answer: the authorization may be cancelled
      */
     public function release(Payment $payment): void;
+
+    /**
+     * Gives the refund's amount of its payment back to the rider. The request carries the refund's
+     * idempotency key.
+     *
+     * @return string the provider's id for the refund; the provider accepted it
+     *
+     * @throws PaymentRefusedException on a clear refusal: the payment has no money left to give back, or it is disputed
+     * @throws PaymentProviderUnavailableException when the provider gave no final answer: the money may have moved
+     */
+    public function refund(Refund $refund): string;
 }

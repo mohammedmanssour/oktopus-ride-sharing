@@ -7,6 +7,7 @@ use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Billing\Exceptions\PaymentRefusedException;
 use Modules\Billing\Facades\Billing;
 use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\Refund;
 use Modules\Billing\Payments\FakePayments;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -84,6 +85,48 @@ class FakePaymentsTest extends TestCase
 
         $this->assertCount(1, $fake->paid());
         $this->assertNotContains($declined->id, array_column($fake->paid(), 'payment'));
+    }
+
+    #[Test]
+    public function a_refund_is_recorded_with_its_payment_and_a_second_request_moves_no_more_money(): void
+    {
+        $fake = new FakePayments;
+        $refund = Refund::factory()->create(['provider_reference_id' => null]);
+
+        $first = $fake->refund($refund);
+        $second = $fake->refund($refund);
+
+        $this->assertStringStartsWith('re_fake_', $first);
+        $this->assertSame($first, $second);
+        $this->assertSame([['payment' => $refund->payment_id, 'amount' => $refund->amount->getAmount(), 'currency' => $refund->currency]], $fake->refunded());
+    }
+
+    #[Test]
+    public function a_decline_refuses_the_next_refund_and_a_timeout_loses_its_answer(): void
+    {
+        $fake = (new FakePayments)->declines('charge_already_refunded');
+        $refused = Refund::factory()->create(['provider_reference_id' => null]);
+
+        try {
+            $fake->refund($refused);
+            $this->fail('The refund was not refused.');
+        } catch (PaymentRefusedException $refusal) {
+            $this->assertSame('charge_already_refunded', $refusal->failureCode);
+            $this->assertSame([], $fake->refunded());
+        }
+
+        $lost = Refund::factory()->create(['provider_reference_id' => null]);
+        $fake->timesOut();
+
+        try {
+            $fake->refund($lost);
+            $this->fail('The answer was not lost.');
+        } catch (PaymentProviderUnavailableException) {
+            $this->assertCount(1, $fake->refunded());
+        }
+
+        $this->assertStringStartsWith('re_fake_', $fake->refund($lost));
+        $this->assertCount(1, $fake->refunded());
     }
 
     #[Test]

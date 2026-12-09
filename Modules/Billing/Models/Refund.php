@@ -57,6 +57,15 @@ class Refund extends Model
         return $this->belongsTo(Payment::class);
     }
 
+    /**
+     * The key of the refund request to the payment provider. The provider runs a request with the same key
+     * once.
+     */
+    public function idempotencyKey(): string
+    {
+        return "refund-{$this->id}";
+    }
+
     protected static function newFactory(): RefundFactory
     {
         return RefundFactory::new();
