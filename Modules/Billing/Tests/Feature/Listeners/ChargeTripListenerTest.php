@@ -4,9 +4,11 @@ namespace Modules\Billing\Tests\Feature\Listeners;
 
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Events\TripPaid;
 use Modules\Billing\Listeners\ChargeTripListener;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Payments\FakePayments;
@@ -110,6 +112,43 @@ class ChargeTripListenerTest extends TestCase
 
         $this->assertSame(PaymentStatus::Succeeded, Payment::query()->sole()->status);
         $this->assertCount(1, $this->provider->paid());
+    }
+
+    #[Test]
+    public function a_charge_that_makes_the_trip_fully_paid_dispatches_trip_paid_once(): void
+    {
+        Event::fake([TripPaid::class]);
+        $trip = $this->completedTrip();
+
+        (new ChargeTripListener)->handle(new TripCompleted($trip->fresh()));
+        (new ChargeTripListener)->handle(new TripCompleted($trip->fresh()));
+
+        Event::assertDispatchedTimes(TripPaid::class, 1);
+        Event::assertDispatched(TripPaid::class, fn (TripPaid $event): bool => $event->trip->is($trip));
+    }
+
+    #[Test]
+    public function a_refused_payment_dispatches_no_trip_paid(): void
+    {
+        Event::fake([TripPaid::class]);
+        $trip = $this->completedTrip();
+        $this->provider->declines();
+
+        (new ChargeTripListener)->handle(new TripCompleted($trip->fresh()));
+
+        Event::assertNotDispatched(TripPaid::class);
+    }
+
+    #[Test]
+    public function a_payment_with_no_answer_dispatches_no_trip_paid(): void
+    {
+        Event::fake([TripPaid::class]);
+        $trip = $this->completedTrip();
+        $this->provider->timesOut();
+
+        (new ChargeTripListener)->handle(new TripCompleted($trip->fresh()));
+
+        Event::assertNotDispatched(TripPaid::class);
     }
 
     private function complete(Trip $trip): TestResponse
