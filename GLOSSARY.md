@@ -211,12 +211,20 @@ The payment method the app charges for a rider's trips. A rider with a payment m
 _Avoid_: Primary card, main card
 
 **Payment**:
-One attempt to take money from a rider for a trip, from one payment method. It is pending, authorized, succeeded, released or failed. A trip can have more than one payment.
+One attempt to take money from a rider for a trip, from one payment method. It is pending, authorized, succeeded, released, failed or cancelled. A trip can have more than one payment.
 _Avoid_: Charge (for the row), transaction, ledger entry
 
 **Authorization**:
 Money the payment provider reserves on a rider's card for a payment. The rider has not paid it yet: the app takes it, or gives it back.
 _Avoid_: Hold, pre-authorization
+
+**Release**:
+The app gives an authorization back to the rider: after a cancelled trip, or after a match that failed. The payment becomes released.
+_Avoid_: Cancel (for an authorized payment), void
+
+**Cancelled payment**:
+A payment the app stopped with no answer from the payment provider. It is not a refusal, and the app sends nothing more for it.
+_Avoid_: Failed payment (the provider refused that one), released payment
 
 **Refund**:
 Money of one succeeded payment that goes back to the rider.

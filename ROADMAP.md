@@ -421,7 +421,7 @@ The template supplies user registration and user login. This phase adds what the
     - Driver view: `rider`, only when the user is the driver of the trip.
   - The plate shows at every status when the trip has a driver. It comes from the driver profile at read time.
   - Decided (open point 17): a user who is the driver of an open trip gets 409, "You have an open trip as a driver." The check reads the trips, not the driver status. It comes after the open trip check and before the payment method check.
-  - Every cancellation dispatches `TripCancelled`: the two cancel controllers, and the no-driver cancel when it cancelled the trip. Step 20 releases the hold from it.
+  - Every cancellation dispatches `TripCancelled`: the two cancel controllers, and the no-driver cancel when it cancelled the trip. Step 20 releases the authorized payment from it.
   - No notification of a rider or driver cancel in this step. The other party sees the cancellation on the trip view.
 - Done when: a cancel after pickup is refused; a cancellation releases the driver; a parallel cancel and pickup give one result; a third user cannot read the trip or the position; a driver with an open trip cannot request a trip.
 
@@ -432,7 +432,7 @@ The template supplies user registration and user login. This phase adds what the
 Two rules apply from the first step of this phase.
 
 - **Idempotency key.** Every request to the payment provider carries an idempotency key. The key comes from the payment row and the request: `payment-{id}-authorize`, `payment-{id}-pay` or `payment-{id}-release`. The app writes the row before the call, so a retry sends the same key and the provider moves the money once.
-- **Payments and refunds.** Every payment of a trip is one row in `payments`, and every refund of a payment is one row in `refunds` (ADR 0010). A payment has the trip, the billing profile, the payment method, the amount, a status and the provider's id. It has no type: the status is pending, authorized, succeeded, released or failed, and the trip's sequence says the rest. A trip can have more than one payment. A trip is fully paid when its succeeded payments cover its final fare.
+- **Payments and refunds.** Every payment of a trip is one row in `payments`, and every refund of a payment is one row in `refunds` (ADR 0010). A payment has the trip, the billing profile, the payment method, the amount, a status and the provider's id. It has no type: the status is pending, authorized, succeeded, released, failed or cancelled, and the trip's sequence says the rest. A trip can have more than one payment. A trip is fully paid when its succeeded payments cover its final fare.
 
 #### Step 19: Charge at completion
 
@@ -453,19 +453,23 @@ Two rules apply from the first step of this phase.
   - The rider never sees the provider's id of a payment.
 - Done when: a completed trip has one succeeded payment for its final fare, the rider sees its payment status, and a rider with a completed trip that is not fully paid cannot request a trip.
 
-#### Step 20: Hold at accept
+#### Step 20: Authorize at accept
 
 - Module: Billing, with Trips. Features: F52, F53, F54.
 - Depends on: 19, 18.
 - Build:
-  - When a driver accepts, the app places a hold for the estimate on the rider's payment method. This is a question: the match needs the answer now.
-  - When the hold fails, the trip stays requested, the driver stays online, and the driver gets a clear error.
-  - At completion, the app captures the final fare from the hold. When the final fare is above the hold, the app captures the hold and charges the difference.
-  - At cancellation, the app releases the hold.
+  - When a driver accepts, the app authorizes the estimate on the rider's default payment method (`AuthorizeTrip`, then `AuthorizePayment`). This is a question: the match needs the answer now. The authorization runs after the checks of the match and before its transaction.
+  - When the authorization fails, the trip stays requested, the driver stays online, and the driver gets a clear error: 422, "The rider's payment method was refused. You cannot accept this trip."
+  - At completion, the app takes the final fare from the authorized payment (`ChargeTrip`). When the final fare is below the authorized amount, the amount of the payment goes down to the final fare. When the final fare is above it, the authorized payment pays its amount and a second payment pays the rest, from the rider's default payment method at completion.
+  - At cancellation, the app releases the authorized payment (`ReleaseAuthorizedPaymentListener` on `TripCancelled`, then `ReleaseAuthorizedPayment`). The release runs inside the cancel request.
 - Rules:
-  - A trip never has two holds that stay. A driver who loses the race for a trip leaves no hold.
-  - A match never exists without a successful hold.
-  - Hold, capture, release, and the extra charge are ledger rows, each with its key.
+  - A trip never has two authorized payments that stay. A driver who loses the race for a trip gets their payment released.
+  - A match never exists without an authorized payment.
+  - An authorization with no answer makes the payment cancelled, not pending, and the driver gets an error. So a completed trip has at most one authorized payment. The app does not know if the provider reserved the money, and does not release it.
+  - The amount of a payment changes only downwards, and only at completion.
+  - A release that the provider refuses, or does not answer, leaves the payment authorized. The error is reported, and the cancellation or the lost match stays as it is.
+  - `ChargeTrip` throws for a trip that owes nothing, and for a new payment when the rider has no default payment method. The completion still succeeds.
+  - Authorize, pay and release each carry their own key.
 - Done when: a rider with a declined card cannot get a match; the trip stays requested and the driver stays online.
 
 #### Step 21: Capture and release in the background
@@ -653,9 +657,9 @@ The table gives the step for each feature. User registration and user login come
 |---|---|---|
 | F50 | Rider can add a payment method through the payment provider's setup flow. The card goes straight to the provider; the app never receives or stores a card number. | 14 |
 | F51 | Rider can list their payment methods, choose the default, and remove one that is not the default. | 14 |
-| F52 | System places a hold for the estimate on the rider's payment method when a driver accepts. When the hold fails, the trip stays requested and the driver receives a clear error. | 20 |
-| F53 | System captures the final fare when a trip completes. When the final fare is above the hold, the system captures the hold and charges the difference. | 20, 21 |
-| F54 | System releases the hold when a trip is cancelled. | 20, 21 |
+| F52 | System authorizes the estimate on the rider's payment method when a driver accepts. When the authorization fails, the trip stays requested and the driver receives a clear error. | 20 |
+| F53 | System takes the final fare from the authorized payment when a trip completes. When the final fare is above the authorized amount, the system takes the authorized amount and charges the difference as a second payment. | 20, 21 |
+| F54 | System releases the authorized payment when a trip is cancelled. | 20, 21 |
 | F55 | System sends every provider request with an idempotency key, so a retry never charges twice. | 19 |
 | F56 | System records every payment of a trip and every refund of a payment as one row, each with its amount, its status and the provider's id. | 19 |
 | F57 | System receives provider webhooks, verifies the signature, and processes each event exactly once. | 22 |
