@@ -3,6 +3,8 @@
 namespace Modules\Trips\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Models\DriverStatusChange;
 use Modules\Trips\Actions\MatchTrip;
@@ -19,7 +21,8 @@ use Tests\TestCase;
  */
 class MatchTripRaceTest extends TestCase
 {
-    use DatabaseTruncation,
+    use CreatesRidersWithPaymentMethods,
+        DatabaseTruncation,
         RunsInParallelProcesses;
 
     private const int Drivers = 50;
@@ -27,9 +30,9 @@ class MatchTripRaceTest extends TestCase
     private const string Won = 'won';
 
     #[Test]
-    public function fifty_parallel_accepts_give_one_winner_one_busy_driver_and_fortynine_online_losers(): void
+    public function fifty_parallel_accepts_give_one_winner_one_busy_driver_one_authorization_and_fortynine_online_losers(): void
     {
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         $drivers = DriverStatusChange::factory()->online()->count(self::Drivers)->create()->map->user;
 
         $results = $this->inParallelProcesses(
@@ -57,5 +60,15 @@ class MatchTripRaceTest extends TestCase
         $drivers->reject(fn (User $driver): bool => $driver->id === $winnerId)->each(function (User $loser): void {
             $this->assertSame(DriverStatus::Online, $loser->fresh()->currentStatus()->status);
         });
+        $this->assertSame(1, $trip->payments()->where('status', PaymentStatus::Authorized)->count());
+        $this->assertSame(self::Drivers - 1, $trip->payments()->where('status', PaymentStatus::Released)->count());
+    }
+
+    /**
+     * A requested trip whose rider has a default payment method, so the authorization at the match succeeds.
+     */
+    private function requestedTrip(): Trip
+    {
+        return Trip::factory()->for($this->riderWithPaymentMethod(), 'rider')->requested()->create();
     }
 }

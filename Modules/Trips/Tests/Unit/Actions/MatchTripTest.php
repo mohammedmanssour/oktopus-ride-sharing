@@ -6,6 +6,13 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Modules\Billing\Actions\CancelPayment;
+use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
+use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
+use Modules\Billing\Models\Payment;
+use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
+use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
@@ -22,12 +29,15 @@ use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Tests\TestCase;
 use Throwable;
 
 class MatchTripTest extends TestCase
 {
-    use RefreshDatabase;
+    use CreatesRidersWithPaymentMethods,
+        FakesPaymentProvider,
+        RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -41,7 +51,7 @@ class MatchTripTest extends TestCase
     {
         $online = DriverStatusChange::factory()->online()->create();
         $driver = $online->user;
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $matched = MatchTrip::make()->handle($driver, $trip);
 
@@ -114,7 +124,7 @@ class MatchTripTest extends TestCase
         $driver = $this->onlineDriver();
         Trip::factory()->for($driver, 'rider')->{$state}()->create();
 
-        $this->assertRefused(OpenTripAsRiderException::class, $driver, Trip::factory()->requested()->create(), statusRows: 1);
+        $this->assertRefused(OpenTripAsRiderException::class, $driver, $this->requestedTrip(), statusRows: 1);
     }
 
     #[Test]
@@ -125,7 +135,7 @@ class MatchTripTest extends TestCase
         $driver = $this->onlineDriver();
         Trip::factory()->for($driver, 'rider')->{$state}()->create();
 
-        $trip = MatchTrip::make()->handle($driver, Trip::factory()->requested()->create());
+        $trip = MatchTrip::make()->handle($driver, $this->requestedTrip());
 
         $this->assertSame(TripStatus::Matched, $trip->fresh()->status);
     }
@@ -133,7 +143,7 @@ class MatchTripTest extends TestCase
     #[Test]
     public function a_driver_with_no_status_history_is_refused_as_offline(): void
     {
-        $this->assertRefused(DriverOfflineException::class, User::factory()->create(), Trip::factory()->requested()->create(), statusRows: 0);
+        $this->assertRefused(DriverOfflineException::class, User::factory()->create(), $this->requestedTrip(), statusRows: 0);
     }
 
     #[Test]
@@ -141,7 +151,7 @@ class MatchTripTest extends TestCase
     {
         $offline = DriverStatusChange::factory()->offline()->after(DriverStatusChange::factory()->online()->create())->create();
 
-        $this->assertRefused(DriverOfflineException::class, $offline->user, Trip::factory()->requested()->create(), statusRows: 2);
+        $this->assertRefused(DriverOfflineException::class, $offline->user, $this->requestedTrip(), statusRows: 2);
     }
 
     #[Test]
@@ -149,7 +159,7 @@ class MatchTripTest extends TestCase
     {
         $busy = DriverStatusChange::factory()->busy()->create();
 
-        $this->assertRefused(DriverBusyException::class, $busy->user, Trip::factory()->requested()->create(), statusRows: 1);
+        $this->assertRefused(DriverBusyException::class, $busy->user, $this->requestedTrip(), statusRows: 1);
     }
 
     /**
@@ -170,14 +180,14 @@ class MatchTripTest extends TestCase
         $busy = DriverStatusChange::factory()->busy()->create();
         Trip::factory()->for($busy->user, 'rider')->requested()->create();
 
-        $this->assertRefused(OpenTripAsRiderException::class, $busy->user, Trip::factory()->requested()->create(), statusRows: 1);
+        $this->assertRefused(OpenTripAsRiderException::class, $busy->user, $this->requestedTrip(), statusRows: 1);
     }
 
     #[Test]
     public function a_failure_of_the_busy_mark_leaves_the_trip_requested_with_no_driver(): void
     {
         $driver = $this->onlineDriver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         ChangeDriverStatus::shouldRun()->andThrow(new ParallelStatusChangeException);
 
         $this->assertRefused(ParallelStatusChangeException::class, $driver, $trip, statusRows: 1);
@@ -190,7 +200,7 @@ class MatchTripTest extends TestCase
     public function a_trip_another_driver_matched_after_the_check_is_no_longer_available(): void
     {
         $driver = $this->onlineDriver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         $winner = User::factory()->create();
         Trip::query()->whereKey($trip->id)->update([
             'status' => TripStatus::Matched,
@@ -209,7 +219,7 @@ class MatchTripTest extends TestCase
     public function a_trip_cancelled_after_the_check_is_no_longer_available_and_stays_cancelled(): void
     {
         $driver = $this->onlineDriver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         Trip::query()->whereKey($trip->id)->update([
             'status' => TripStatus::Cancelled,
             'cancelled_at' => now(),
@@ -232,11 +242,106 @@ class MatchTripTest extends TestCase
     public function a_driver_who_accepts_two_trips_at_once_gets_a_parallel_change_conflict_and_the_second_trip_stays_requested(): void
     {
         $online = DriverStatusChange::factory()->online()->create();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         $this->markBusyByAnotherMatchAfterTheRead($online);
 
         $this->assertRefused(ParallelStatusChangeException::class, $online->user, $trip, statusRows: 2);
         $this->assertSame(DriverStatus::Busy, DriverStatusChange::query()->where('previous_id', $online->id)->sole()->status);
+    }
+
+    #[Test]
+    public function the_match_reserves_the_estimate_on_the_riders_payment_method(): void
+    {
+        $provider = $this->fakePaymentProvider()->payments();
+        $trip = $this->requestedTrip();
+
+        MatchTrip::make()->handle($this->onlineDriver(), $trip);
+
+        $payment = Payment::query()->sole();
+        $this->assertSame($trip->id, $payment->trip_id);
+        $this->assertSame(PaymentStatus::Authorized, $payment->status);
+        $this->assertTrue($payment->amount->equals($trip->estimate));
+        $this->assertSame([$payment->id], array_column($provider->authorized(), 'payment'));
+    }
+
+    #[Test]
+    public function a_refused_authorization_leaves_the_trip_requested_and_the_driver_online(): void
+    {
+        $this->fakePaymentProvider()->payments()->declines();
+        $driver = $this->onlineDriver();
+
+        $this->assertRefused(PaymentAuthorizationRefusedException::class, $driver, $this->requestedTrip(), statusRows: 1);
+
+        $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
+        $this->assertSame(PaymentStatus::Failed, Payment::query()->sole()->status);
+    }
+
+    #[Test]
+    public function an_authorization_with_no_answer_leaves_the_trip_requested_and_the_driver_online(): void
+    {
+        $this->fakePaymentProvider()->payments()->timesOut();
+        $driver = $this->onlineDriver();
+
+        $this->assertRefused(PaymentProviderUnavailableException::class, $driver, $this->requestedTrip(), statusRows: 1);
+
+        $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
+    }
+
+    /**
+     * A refusal of the checks costs no call to the payment provider.
+     */
+    #[Test]
+    public function a_driver_the_checks_refuse_reserves_nothing(): void
+    {
+        $provider = $this->fakePaymentProvider()->payments();
+        $busy = DriverStatusChange::factory()->busy()->create();
+
+        $this->assertRefused(DriverBusyException::class, $busy->user, $this->requestedTrip(), statusRows: 1);
+
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(0, $provider->callCount());
+    }
+
+    #[Test]
+    public function a_driver_who_loses_the_trip_after_the_authorization_leaves_no_authorization(): void
+    {
+        $provider = $this->fakePaymentProvider()->payments();
+        $driver = $this->onlineDriver();
+        $trip = $this->requestedTrip();
+        Trip::query()->whereKey($trip->id)->update(['status' => TripStatus::Matched, 'driver_id' => User::factory()->create()->id, 'matched_at' => now()]);
+
+        $this->assertRefusedAsLoser($driver, $trip);
+
+        $payment = Payment::query()->sole();
+        $this->assertSame(PaymentStatus::Released, $payment->status);
+        $this->assertSame([$payment->id], array_column($provider->cancelled(), 'payment'));
+    }
+
+    #[Test]
+    public function a_failure_of_the_busy_mark_gives_the_authorization_back(): void
+    {
+        $this->fakePaymentProvider();
+        $driver = $this->onlineDriver();
+        $trip = $this->requestedTrip();
+        ChangeDriverStatus::shouldRun()->andThrow(new ParallelStatusChangeException);
+
+        $this->assertRefused(ParallelStatusChangeException::class, $driver, $trip, statusRows: 1);
+
+        $this->assertSame(PaymentStatus::Released, Payment::query()->sole()->status);
+    }
+
+    /**
+     * The driver still reads why the match failed, not the error of the cancel.
+     */
+    #[Test]
+    public function a_cancel_that_breaks_does_not_hide_the_error_of_the_match(): void
+    {
+        $driver = $this->onlineDriver();
+        $trip = $this->requestedTrip();
+        ChangeDriverStatus::shouldRun()->andThrow(new ParallelStatusChangeException);
+        CancelPayment::shouldRun()->once()->andThrow(new RuntimeException('The cancel broke.'));
+
+        $this->assertRefused(ParallelStatusChangeException::class, $driver, $trip, statusRows: 1);
     }
 
     private function onlineDriver(): User
@@ -311,5 +416,13 @@ class MatchTripTest extends TestCase
         $this->assertNull($trip->driver_id);
         $this->assertNull($trip->matched_at);
         $this->assertSame($statusRows, $driver->driverStatusChanges()->count());
+    }
+
+    /**
+     * A requested trip whose rider has a default payment method, so the authorization at the match succeeds.
+     */
+    private function requestedTrip(): Trip
+    {
+        return Trip::factory()->for($this->riderWithPaymentMethod(), 'rider')->requested()->create();
     }
 }

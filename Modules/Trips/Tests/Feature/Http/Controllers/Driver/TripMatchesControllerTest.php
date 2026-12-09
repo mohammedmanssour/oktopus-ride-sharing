@@ -4,6 +4,8 @@ namespace Modules\Trips\Tests\Feature\Http\Controllers\Driver;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
+use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
 use Modules\Drivers\Exceptions\DriverLicenceExpiredException;
@@ -25,7 +27,9 @@ use Tests\TestCase;
 class TripMatchesControllerTest extends TestCase
 {
     use CreatesActiveDrivers,
+        CreatesRidersWithPaymentMethods,
         CreatesUsersWithRoles,
+        FakesPaymentProvider,
         RefreshDatabase;
 
     protected function setUp(): void
@@ -40,7 +44,7 @@ class TripMatchesControllerTest extends TestCase
     {
         $driver = $this->onlineDriver();
         $online = $driver->currentDriverStatus;
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -68,7 +72,7 @@ class TripMatchesControllerTest extends TestCase
     #[Test]
     public function the_answer_has_the_riders_public_data_but_no_email(): void
     {
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($this->onlineDriver(), Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -141,7 +145,7 @@ class TripMatchesControllerTest extends TestCase
     public function a_driver_who_loses_the_race_gets_409_and_stays_online(): void
     {
         $driver = $this->onlineDriver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
         $winner = User::factory()->create();
         DriverStatusChange::creating(function () use ($trip, $winner): void {
             Trip::query()->whereKey($trip->id)->update([
@@ -169,7 +173,7 @@ class TripMatchesControllerTest extends TestCase
     {
         $driver = $this->onlineDriver();
         Trip::factory()->for($driver, 'rider')->{$state}()->create();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -183,7 +187,7 @@ class TripMatchesControllerTest extends TestCase
     public function a_driver_who_never_went_online_gets_the_offline_conflict(): void
     {
         $driver = $this->driver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -194,11 +198,27 @@ class TripMatchesControllerTest extends TestCase
     }
 
     #[Test]
+    public function a_rider_with_a_declined_card_gets_no_match_and_the_driver_reads_why(): void
+    {
+        $this->fakePaymentProvider()->payments()->declines();
+        $driver = $this->onlineDriver();
+        $trip = $this->requestedTrip();
+
+        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
+            ->postJson(route('driver.trips.match.store', $trip))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', "The rider's payment method was refused. You cannot accept this trip.");
+
+        $this->assertTripStaysRequested($trip, $driver, 1);
+        $this->assertSame(DriverStatus::Online, $driver->fresh()->currentStatus()->status);
+    }
+
+    #[Test]
     public function an_offline_driver_gets_the_offline_conflict(): void
     {
         $driver = $this->driver();
         DriverStatusChange::factory()->offline()->after(DriverStatusChange::factory()->for($driver)->online()->create())->create();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -213,7 +233,7 @@ class TripMatchesControllerTest extends TestCase
     {
         $driver = $this->driver();
         DriverStatusChange::factory()->for($driver)->busy()->create();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -243,7 +263,7 @@ class TripMatchesControllerTest extends TestCase
         $driver = $this->userWithRole(Role::Driver);
         DriverApplication::factory()->for($driver)->approved()->create(['licence_expires_at' => '2027-03-09']);
         DriverStatusChange::factory()->for($driver)->online()->create();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -256,7 +276,7 @@ class TripMatchesControllerTest extends TestCase
     #[Test]
     public function a_rider_is_forbidden(): void
     {
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($this->userWithRole(Role::Rider), Channel::DriverApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -269,7 +289,7 @@ class TripMatchesControllerTest extends TestCase
     public function a_drivers_user_app_token_is_forbidden(): void
     {
         $driver = $this->onlineDriver();
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->withToken($this->tokenFor($driver, Channel::UserApp))
             ->postJson(route('driver.trips.match.store', $trip))
@@ -281,7 +301,7 @@ class TripMatchesControllerTest extends TestCase
     #[Test]
     public function a_guest_is_unauthenticated(): void
     {
-        $trip = Trip::factory()->requested()->create();
+        $trip = $this->requestedTrip();
 
         $this->postJson(route('driver.trips.match.store', $trip))->assertUnauthorized();
 
@@ -309,5 +329,13 @@ class TripMatchesControllerTest extends TestCase
         DriverStatusChange::factory()->for($driver)->online()->create();
 
         return $driver->load('currentDriverStatus');
+    }
+
+    /**
+     * A requested trip whose rider has a default payment method, so the authorization at the match succeeds.
+     */
+    private function requestedTrip(): Trip
+    {
+        return Trip::factory()->for($this->riderWithPaymentMethod(), 'rider')->requested()->create();
     }
 }

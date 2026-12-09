@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
+use Modules\Billing\Actions\AuthorizeTrip;
+use Modules\Billing\Actions\CancelPayment;
+use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
+use Modules\Billing\Exceptions\PaymentMethodRequiredException;
+use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
@@ -18,11 +23,17 @@ use Modules\Trips\Exceptions\OwnTripException;
 use Modules\Trips\Exceptions\TripNoLongerAvailableException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
+use Throwable;
 
 /**
  * An online driver accepts a requested trip: the trip becomes matched with the driver and matched_at,
  * and the driver becomes busy, in one transaction. When the busy mark fails, the trip stays requested.
  * When several drivers accept at once, exactly one wins: the others get TripNoLongerAvailableException and stay online.
+ *
+ * After the checks and before the transaction, Billing reserves the estimate on the rider's payment method
+ * (AuthorizeTrip): a match never exists without an authorization. When the authorization fails, the trip stays
+ * requested and the driver stays online. When the match fails after it, as for a driver who loses the race,
+ * the authorization is given back (CancelPayment).
  *
  * The checks run in this order: the trip is requested (else the same not-found error as a missing trip,
  * so the answer does not tell whether it exists); the driver is not its rider; the driver has no open trip
@@ -39,6 +50,9 @@ class MatchTrip
      * @throws OpenTripAsRiderException
      * @throws DriverOfflineException
      * @throws DriverBusyException
+     * @throws PaymentMethodRequiredException
+     * @throws PaymentAuthorizationRefusedException
+     * @throws PaymentProviderUnavailableException
      * @throws ParallelStatusChangeException
      * @throws TripNoLongerAvailableException
      */
@@ -58,13 +72,21 @@ class MatchTrip
 
         DriverStatusGuard::ensureInAny($driver->currentStatus()->status, DriverStatus::Online);
 
-        return DB::transaction(function () use ($driver, $trip): Trip {
-            ChangeDriverStatus::make()->handle($driver, DriverStatus::Busy);
+        $payment = AuthorizeTrip::make()->handle($trip);
 
-            $this->writeTheMatch($driver, $trip);
+        try {
+            return DB::transaction(function () use ($driver, $trip): Trip {
+                ChangeDriverStatus::make()->handle($driver, DriverStatus::Busy);
 
-            return $trip->setRelation('driver', $driver);
-        });
+                $this->writeTheMatch($driver, $trip);
+
+                return $trip->setRelation('driver', $driver);
+            });
+        } catch (Throwable $exception) {
+            rescue(fn () => CancelPayment::make()->handle($payment));
+
+            throw $exception;
+        }
     }
 
     /**
