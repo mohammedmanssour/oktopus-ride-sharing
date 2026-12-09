@@ -227,7 +227,7 @@ A payment the app stopped with no answer from the payment provider. It is not a 
 _Avoid_: Failed payment (the provider refused that one), released payment
 
 **Refund**:
-Money of one succeeded payment that goes back to the rider.
+Money of one succeeded payment that goes back to the rider. An admin makes it, for a part or all of the payment. The refunds of a payment are never more than its amount.
 _Avoid_: Reversal, chargeback
 
 **Paid amount**:

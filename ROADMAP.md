@@ -535,20 +535,28 @@ Two rules apply from the first step of this phase.
   - Amounts in the email are formatted from minor units with no float. The distance is in kilometres with one decimal.
 - Done when: the query plan shows no full table scan with 100,000 trips in the table. A test writes the 100,000 trips and reads the plan of each query of both lists.
 
-#### Step 24: Refunds and the admin ledger
+#### Step 24: Refunds and the admin view of a trip
 
-- Module: Billing, with Audit. Features: F61, F62.
+- Module: Billing, with Trips and Audit. Features: F61, F62.
 - Depends on: 22, 05.
 - Build:
-  - An admin refunds a completed and paid trip, fully or partly, with a reason.
-  - An admin views the ledger of a trip.
+  - `PaymentsService::refund()` asks the provider to give a part or all of a payment back. Stripe: one Refund of the payment's PaymentIntent.
+  - An admin refunds a succeeded payment, fully or partly, with a reason: `POST /api/admin/payments/{payment}/refunds` with `amount` (minor units) and `reason` (`Admin\PaymentRefundsController@store`, `RefundPayment`). The answer is 201 with the refund.
+  - An admin views a trip with its payments and the refunds of each payment: `GET /api/admin/trips/{trip}` (`Admin\TripsController@show`, in Trips).
 - Rules:
-  - The total of all refunds of a trip is never above the captured amount. Two parallel refunds cannot break this rule.
-  - The same refund submitted twice moves money once.
-  - The ledger row and the audit entry are in one transaction.
-  - A refund webhook that arrives before the provider's direct answer gives the same final state.
-  - A successful refund publishes an event. Step 26 uses it.
-- Done when: a refund of 120 percent is refused; a double submit leaves one refund row.
+  - Decided: a refund is of one payment, not of a trip. A trip with two succeeded payments needs two refunds.
+  - Only a succeeded payment is refunded. If not: 409, "Only a succeeded payment can be refunded."
+  - The total of all refunds of a payment is never above its amount. If not: 422, "The refund is more than the amount left of the payment." The payment row is locked while the refund is written, so two parallel refunds cannot break this rule.
+  - Decided: a refund has no status column. The refund is written first, with no provider's id. The provider gets it after the commit, with the key `refund-{id}` (`ConfirmRefund`).
+    - The provider accepts: the refund gets the provider's id. A Stripe refund that is `pending` counts as accepted.
+    - The provider refuses: the refund is deleted, and the admin gets 422, "The payment provider refused the refund."
+    - No answer: the refund stays with no provider's id and counts in the total. The admin gets 503. Nothing sends it again.
+  - Decided: the reason is in the audit entry only. The refund row and the audit entry (`refund.created`) are in one transaction. The audit entry is written before the provider answers, so the entry of a refund the provider refused stays.
+  - Decided: the app takes no idempotency key from the client. Two equal part refunds from a double submit are two refunds; only the rule on the total limits them.
+  - No webhook changes a refund (step 22).
+  - A refund the provider accepted dispatches `PaymentRefunded`, with the refund. Step 26 uses it.
+  - The admin view shows no provider's id and no reason.
+- Done when: a refund of 120 percent is refused, and leaves no refund and no audit entry.
 
 ---
 
@@ -682,8 +690,8 @@ The table gives the step for each feature. User registration and user login come
 | F58 | System emails the rider when a payment of a completed trip fails, and blocks new trip requests until the trip is fully paid. | 22 |
 | F59 | Rider can pay an unpaid trip with one of their payment methods. | 22 |
 | F60 | Rider can view the payment status of a trip. | 19 |
-| F61 | Admin can refund a completed trip, fully or partly, with a reason. | 24 |
-| F62 | Admin can view the ledger of a trip. | 24 |
+| F61 | Admin can refund a succeeded payment of a trip, fully or partly, with a reason. | 24 |
+| F62 | Admin can view a trip with its payments and the refunds of each payment. | 24 |
 | F63 | Operator can choose the payment provider through configuration: Stripe or a fake provider for development and tests. | 14 |
 
 ### Payouts
