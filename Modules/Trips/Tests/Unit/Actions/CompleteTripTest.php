@@ -5,8 +5,6 @@ namespace Modules\Trips\Tests\Unit\Actions;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Modules\Billing\Actions\ChargeTrip;
-use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Tests\Support\CreatesRidersWithPaymentMethods;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
@@ -21,7 +19,6 @@ use Modules\Trips\Exceptions\TripMoveNotAllowedException;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Models\User;
 use PHPUnit\Framework\Attributes\Test;
-use RuntimeException;
 use Tests\TestCase;
 use Throwable;
 
@@ -175,62 +172,18 @@ class CompleteTripTest extends TestCase
         $this->assertDriverStaysBusy($busy);
     }
 
-    /**
-     * 500 + 200 × 12.345 (2,469) + 50 × 900 ÷ 60 (750) = 3,719.
-     */
     #[Test]
-    public function the_completion_charges_the_final_fare_to_the_rider(): void
+    public function the_completion_makes_no_payment_and_no_call_to_the_payment_provider(): void
     {
         $provider = $this->fakePaymentProvider()->payments();
-        $trip = $this->tripInProgress(Tariff::factory()->fares(baseFare: 500, perKmFare: 200, perMinuteFare: 50, minimumFare: 1000)->create());
+        $trip = $this->tripInProgress(Tariff::factory()->create());
         $trip->update(['rider_id' => $this->riderWithPaymentMethod()->id]);
         DriverStatusChange::factory()->for($trip->driver)->busy()->create();
 
         CompleteTrip::make()->handle($trip->driver, $trip);
 
-        $payment = Payment::query()->sole();
-        $this->assertSame($trip->id, $payment->trip_id);
-        $this->assertSame('3719', $payment->amount->getAmount());
-        $this->assertSame(PaymentStatus::Succeeded, $payment->status);
-        $this->assertSame([$payment->id], array_column($provider->paid(), 'payment'));
-        $this->assertTrue($trip->fresh()->is_fully_paid);
-    }
-
-    #[Test]
-    public function a_refused_payment_leaves_the_trip_completed_and_the_driver_online(): void
-    {
-        $this->fakePaymentProvider()->payments()->declines();
-        $trip = $this->tripInProgress(Tariff::factory()->create());
-        $trip->update(['rider_id' => $this->riderWithPaymentMethod()->id]);
-        $busy = DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-
-        $this->assertNull($this->complete($trip->driver, $trip));
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-        $this->assertSame(PaymentStatus::Failed, Payment::query()->sole()->status);
-        $this->assertSame(DriverStatus::Online, DriverStatusChange::query()->where('previous_id', $busy->id)->sole()->status);
-    }
-
-    #[Test]
-    public function an_error_of_the_charge_leaves_the_trip_completed(): void
-    {
-        $trip = $this->tripInProgress(Tariff::factory()->create());
-        DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-        ChargeTrip::shouldRun()->once()->andThrow(new RuntimeException('The charge broke.'));
-
-        $this->assertNull($this->complete($trip->driver, $trip));
-
-        $this->assertSame(TripStatus::Completed, $trip->fresh()->status);
-    }
-
-    #[Test]
-    public function a_completion_that_fails_charges_nothing(): void
-    {
-        $trip = Trip::factory()->enRoute()->create();
-        DriverStatusChange::factory()->for($trip->driver)->busy()->create();
-        ChargeTrip::shouldNotRun();
-
-        $this->assertInstanceOf(TripMoveNotAllowedException::class, $this->complete($trip->driver, $trip));
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(0, $provider->callCount());
     }
 
     private function tripInProgress(Tariff $tariff, int $metres = 12_345, string $pickedUpAt = '2027-03-10 09:45:00', bool $approximate = false): Trip

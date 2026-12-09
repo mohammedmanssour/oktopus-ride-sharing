@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
-use Modules\Billing\Actions\ChargeTrip;
 use Modules\Drivers\Actions\ChangeDriverStatus;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Exceptions\DriverBusyException;
@@ -26,8 +25,8 @@ use Modules\Users\Models\User;
  * from the request, also the straight-line distance of an approximate estimate, with no new measure; and the whole
  * seconds from pickup to completion.
  *
- * After the completion is saved, Billing charges the final fare to the rider (ChargeTrip). The completion
- * does not depend on the payment: a refused payment, or any error of the charge, leaves the trip completed.
+ * It makes no call to the payment provider. The caller dispatches TripCompleted, and Billing charges the
+ * final fare to the rider from that event, on the queue.
  *
  * A user who is not the trip's driver gets the same not-found error as a missing trip. A trip that is not in
  * progress gives TripMoveNotAllowedException. When a parallel completion wins, this call's driver release
@@ -56,8 +55,6 @@ class CompleteTrip
 
             $this->writeTheCompletion($trip);
         });
-
-        rescue(fn () => ChargeTrip::make()->handle($trip));
 
         return $trip;
     }

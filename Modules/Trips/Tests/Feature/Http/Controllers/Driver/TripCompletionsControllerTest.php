@@ -4,12 +4,14 @@ namespace Modules\Trips\Tests\Feature\Http\Controllers\Driver;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Modules\Cities\Models\Tariff;
 use Modules\Drivers\Enums\DriverStatus;
 use Modules\Drivers\Models\DriverApplication;
 use Modules\Drivers\Models\DriverStatusChange;
 use Modules\Drivers\Tests\Support\CreatesActiveDrivers;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Events\TripCompleted;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Actions\GrantRole;
 use Modules\Users\Enums\Channel;
@@ -26,11 +28,15 @@ class TripCompletionsControllerTest extends TestCase
         CreatesUsersWithRoles,
         RefreshDatabase;
 
+    /**
+     * TripCompleted is faked: what Billing does with it is in ChargeTripListenerTest.
+     */
     protected function setUp(): void
     {
         parent::setUp();
 
         Carbon::setTestNow('2027-03-10 10:00:00');
+        Event::fake([TripCompleted::class]);
     }
 
     /**
@@ -78,6 +84,36 @@ class TripCompletionsControllerTest extends TestCase
     /**
      * Done when: a trip cannot go from requested to completed in one call.
      */
+    #[Test]
+    public function a_completion_dispatches_trip_completed_once_with_the_trip(): void
+    {
+        $driver = $this->driver();
+        DriverStatusChange::factory()->for($driver)->busy()->create();
+        $trip = Trip::factory()->inProgress()->create(['driver_id' => $driver->id]);
+
+        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
+            ->postJson(route('driver.trips.completion.store', $trip))
+            ->assertOk();
+
+        Event::assertDispatchedTimes(TripCompleted::class, 1);
+        Event::assertDispatched(TripCompleted::class, fn (TripCompleted $event): bool => $event->trip->is($trip)
+            && $event->trip->status === TripStatus::Completed
+            && (bool) $event->trip->final_fare);
+    }
+
+    #[Test]
+    public function a_refused_completion_dispatches_nothing(): void
+    {
+        $driver = $this->driver();
+        $trip = Trip::factory()->enRoute()->create(['driver_id' => $driver->id]);
+
+        $this->withToken($this->tokenFor($driver, Channel::DriverApp))
+            ->postJson(route('driver.trips.completion.store', $trip))
+            ->assertConflict();
+
+        Event::assertNotDispatched(TripCompleted::class);
+    }
+
     #[Test]
     public function a_requested_trip_cannot_complete_in_one_call(): void
     {
