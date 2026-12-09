@@ -5,11 +5,13 @@ namespace Modules\Billing\Listeners;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Modules\Billing\Actions\ChargeTrip;
 use Modules\Billing\Events\TripPaid;
+use Modules\Billing\Events\TripPaymentFailed;
 use Modules\Trips\Events\TripCompleted;
 
 /**
  * The rider pays for a trip that was completed (ChargeTrip). When the charge makes the trip fully paid, it
- * dispatches TripPaid.
+ * dispatches TripPaid. When the provider refuses a payment and the trip is not fully paid, it dispatches
+ * TripPaymentFailed. A payment with no answer dispatches nothing: the app does not know the result.
  *
  * It is queued: the completion of a trip never waits for the provider, and never depends on the payment.
  *
@@ -30,10 +32,16 @@ class ChargeTripListener implements ShouldQueue
             return;
         }
 
-        ChargeTrip::make()->handle($event->trip);
+        $payments = ChargeTrip::make()->handle($event->trip);
 
         if ($event->trip->fresh()->is_fully_paid) {
             event(new TripPaid($event->trip));
+
+            return;
+        }
+
+        if ($payments->failed()->isNotEmpty()) {
+            event(new TripPaymentFailed($event->trip));
         }
     }
 }

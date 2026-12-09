@@ -33,6 +33,14 @@ class PaymentsCollection extends Collection
     }
 
     /**
+     * The payments the provider refused.
+     */
+    public function failed(): static
+    {
+        return $this->filter(fn (Payment $payment): bool => $payment->status === PaymentStatus::Failed);
+    }
+
+    /**
      * The payments with no answer from the provider yet.
      */
     public function pending(): static
