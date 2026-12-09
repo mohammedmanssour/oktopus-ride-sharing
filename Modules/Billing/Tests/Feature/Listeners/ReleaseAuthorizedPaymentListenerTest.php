@@ -2,14 +2,18 @@
 
 namespace Modules\Billing\Tests\Feature\Listeners;
 
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Listeners\ReleaseAuthorizedPaymentListener;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Payments\FakePayments;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
 use Modules\Drivers\Models\DriverStatusChange;
 use Modules\Drivers\Tests\Support\CreatesActiveDrivers;
 use Modules\Trips\Enums\TripStatus;
+use Modules\Trips\Events\TripCancelled;
 use Modules\Trips\Models\Trip;
 use Modules\Users\Enums\Channel;
 use Modules\Users\Tests\Support\CreatesUsersWithRoles;
@@ -87,6 +91,36 @@ class ReleaseAuthorizedPaymentListenerTest extends TestCase
 
         $this->assertSame(PaymentStatus::Failed, $payment->fresh()->status);
         $this->assertSame(0, $this->provider->callCount());
+    }
+
+    #[Test]
+    public function the_release_is_on_the_queue_so_the_cancel_does_not_wait_for_the_provider(): void
+    {
+        Queue::fake([CallQueuedListener::class]);
+        $trip = $this->matchedTrip();
+        $payment = Payment::factory()->authorized()->create(['trip_id' => $trip->id]);
+
+        $this->withToken($this->tokenFor($trip->rider, Channel::UserApp))
+            ->postJson(route('trips.cancellation.store', $trip))
+            ->assertOk();
+
+        Queue::assertPushed(CallQueuedListener::class, fn (CallQueuedListener $job): bool => $job->class === ReleaseAuthorizedPaymentListener::class);
+        $this->assertSame(PaymentStatus::Authorized, $payment->fresh()->status);
+        $this->assertSame(0, $this->provider->callCount());
+    }
+
+    #[Test]
+    public function a_second_run_of_the_listener_releases_nothing_more(): void
+    {
+        $trip = Trip::factory()->cancelled()->create();
+        $payment = Payment::factory()->authorized()->create(['trip_id' => $trip->id]);
+
+        (new ReleaseAuthorizedPaymentListener)->handle(new TripCancelled($trip->fresh()));
+        (new ReleaseAuthorizedPaymentListener)->handle(new TripCancelled($trip->fresh()));
+
+        $this->assertSame(PaymentStatus::Released, $payment->fresh()->status);
+        $this->assertCount(1, $this->provider->released());
+        $this->assertSame(1, $this->provider->callCount());
     }
 
     private function matchedTrip(): Trip
