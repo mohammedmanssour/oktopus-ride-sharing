@@ -17,4 +17,5 @@ The app writes the payment row first, as pending, and then asks the payment prov
 - After a failed payment, the next charge of the trip is a new payment with a new key. A pending payment is sent again as the same payment.
 - A rider with a completed trip that is not fully paid may not request a new trip.
 - A payment keeps no reason for a failure. Add a column when a rider must read it.
-- Steps 22 to 27 in `ROADMAP.md` were written for the ledger. Each one gets its wording and its design for this model when it starts.
+- A webhook event has no row and no stored id: no webhook adds a money row, and each handler is safe to run twice.
+- Steps 23 to 27 in `ROADMAP.md` were written for the ledger. Each one gets its wording and its design for this model when it starts.

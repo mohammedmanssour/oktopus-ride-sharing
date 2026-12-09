@@ -308,7 +308,7 @@ The template supplies user registration and user login. This phase adds what the
   - Decided (open point 11): the default cannot be removed (409, "Choose another default payment method first."). A rider who has added a payment method always keeps one.
   - A removal detaches the card at the provider first, then soft-deletes the row. When the provider fails, nothing changes (503).
   - A detach the app did not start (from the provider's dashboard) soft-deletes the row. When it was the default, the newest payment method left becomes the default; when none is left, the rider has no default.
-  - Each webhook handler is safe to run twice: `attached` creates or updates the row by its provider reference; `detached` changes only a row that is not removed yet. The handlers run in the request. Step 22 adds "exactly once".
+  - Each webhook handler is safe to run twice: `attached` creates or updates the row by its provider reference; `detached` changes only a row that is not removed yet. The handlers run in the request. Step 22 moves them to the queue.
   - A payment method shows only after its webhook arrives. The server does not wait for it.
   - The trip request checks the open trip, then the payment method, then calls the maps provider. A rider without a default payment method gets 422, "Add a payment method before you request a trip."
   - Any expired card counts as a payment method. A charge that fails is for step 20.
@@ -494,16 +494,24 @@ Two rules apply from the first step of this phase.
 - Module: Billing, with Trips. Features: F57, F58, F59, F36 (second half).
 - Depends on: 21.
 - Build:
-  - The webhook route from step 14 (Cashier's, which verifies the signature on the raw body) now stores the event id, answers at once, and processes the event in a background job.
-  - A failed capture marks the trip as unpaid, emails the rider, and publishes `trip unpaid`.
+  - The webhook route from step 14 (Cashier's, which verifies the signature on the raw body) answers at once. The listener of the payment method events is on the queue.
+  - `ChargeTripListener` dispatches `TripPaymentFailed` when the provider refuses a payment and the trip is not fully paid. The event carries the trip.
+  - A queued listener emails the rider on `TripPaymentFailed`: the amount the trip still owes, and that the rider must pay before a new trip.
   - Step 19 already refuses a trip request from a rider with a completed trip that is not fully paid.
-  - A rider pays an unpaid trip with one of their payment methods. A successful payment publishes `trip paid`.
+  - A rider pays an unpaid trip with one of their payment methods: `POST /api/trips/{trip}/payments` with `payment_method_id` (`TripPaymentsController@store`, `PayUnpaidTrip`). The answer is 201 with the trip and its payments. The controller dispatches `TripPaid`.
 - Rules:
   - A request with a bad or missing signature is refused and changes nothing.
-  - A unique index on the event id gives "exactly once". The same event sent three times leaves one ledger effect.
-  - Events can arrive in any order, and before the provider's direct answer. The result is the same.
+  - Decided: the app stores no event id. Each webhook handler is safe to run twice (step 14), so the same event sent three times leaves one result. A handler that is not safe to run twice needs a new decision.
+  - A webhook job that fails runs again, up to three times. The provider got its answer, so it does not send the event again.
+  - No webhook changes a payment. A payment gets its status only from the provider's direct answer.
   - The webhook secret is in no log.
-- Done when: a failed capture blocks the rider's next trip request until the rider pays.
+  - A payment with no answer from the provider dispatches no `TripPaymentFailed`: the app does not know the result.
+  - The rider's payment runs in the request, so the answer holds the result. `payment_method_id` is required, and it is a payment method of the rider that is not removed; if not: 422.
+  - A user who is not the trip's rider gets 404, the same as a missing trip. A trip with no final fare, or a fully paid trip, gives 409, "This trip has nothing to pay."
+  - A refused payment method gives 422, "Your payment method was refused. Try another payment method." The payment is failed. It sends no email and no `TripPaymentFailed`.
+  - No answer from the provider gives 503, and the payment stays pending. The next try sends that payment again with the same key, on its own payment method, before any new payment.
+  - The trip row is locked while the payment is written, so two parallel requests write one payment.
+- Done when: a refused payment blocks the rider's next trip request until the rider pays.
 
 #### Step 23: Trip lists and receipts
 
@@ -516,7 +524,7 @@ Two rules apply from the first step of this phase.
 - Rules:
   - The status filter accepts only real states.
   - Each list uses an index.
-  - Decided: the receipt is a reaction to `trip paid` and `trip unpaid`, not to `trip completed`. Reason: at completion the payment status is not known yet.
+  - Decided: the receipt is a reaction to `TripPaid` and `TripPaymentFailed`, not to `TripCompleted`. Reason: at completion the payment status is not known yet.
   - The receipt is sent once, also after a retry.
   - Amounts in the email are formatted from minor units with no float.
 - Done when: the query plan shows no full table scan with 100,000 trips in the table.
@@ -664,8 +672,8 @@ The table gives the step for each feature. User registration and user login come
 | F54 | System releases the authorized payment when a trip is cancelled. | 20, 21 |
 | F55 | System sends every provider request with an idempotency key, so a retry never charges twice. | 19 |
 | F56 | System records every payment of a trip and every refund of a payment as one row, each with its amount, its status and the provider's id. | 19 |
-| F57 | System receives provider webhooks, verifies the signature, and processes each event exactly once. | 22 |
-| F58 | System marks a trip as unpaid when the capture fails, emails the rider, and blocks new trip requests until the trip is paid. | 22 |
+| F57 | System receives provider webhooks, verifies the signature, and processes each event in the background, safe to process more than once. | 22 |
+| F58 | System emails the rider when a payment of a completed trip fails, and blocks new trip requests until the trip is fully paid. | 22 |
 | F59 | Rider can pay an unpaid trip with one of their payment methods. | 22 |
 | F60 | Rider can view the payment status of a trip. | 19 |
 | F61 | Admin can refund a completed trip, fully or partly, with a reason. | 24 |
