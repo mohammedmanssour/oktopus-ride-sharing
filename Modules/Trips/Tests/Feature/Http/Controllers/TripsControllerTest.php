@@ -6,6 +6,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -448,6 +449,114 @@ class TripsControllerTest extends TestCase
         $this->assertSame(0, Trip::query()->count());
     }
 
+    #[Test]
+    public function the_rider_lists_only_their_own_trips_newest_first(): void
+    {
+        $rider = User::factory()->create();
+        $oldest = Trip::factory()->cancelled()->for($rider, 'rider')->create();
+        $middle = Trip::factory()->paid()->for($rider, 'rider')->create();
+        $newest = Trip::factory()->requested()->for($rider, 'rider')->create();
+        Trip::factory()->create();
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.index'))
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0.id', $newest->id)
+            ->assertJsonPath('data.1.id', $middle->id)
+            ->assertJsonPath('data.1.is_fully_paid', true)
+            ->assertJsonPath('data.1.city.data.id', $middle->city_id)
+            ->assertJsonPath('data.1.payments.data.0.status', 'succeeded')
+            ->assertJsonMissingPath('data.1.payments.data.0.provider_reference_id')
+            ->assertJsonPath('data.2.id', $oldest->id)
+            ->assertJsonPath('data.2.payments.data', [])
+            ->assertJsonMissingPath('data.0.driver');
+    }
+
+    #[Test]
+    public function the_list_with_a_status_shows_only_the_trips_at_that_status(): void
+    {
+        $rider = User::factory()->create();
+        Trip::factory()->cancelled()->for($rider, 'rider')->create();
+        $completed = Trip::factory()->completed()->for($rider, 'rider')->create();
+
+        $this->withToken($this->tokenFor($rider, Channel::UserApp))
+            ->getJson(route('trips.index', ['status' => 'completed']))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $completed->id)
+            ->assertJsonPath('meta.pagination.total', 1);
+    }
+
+    #[Test]
+    #[TestWith(['paid'])]
+    #[TestWith([''])]
+    public function the_list_with_a_status_that_is_not_a_trip_status_gets_422(string $status): void
+    {
+        $this->withToken($this->tokenFor(User::factory()->create(), Channel::UserApp))
+            ->getJson(route('trips.index', ['status' => $status]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+    }
+
+    #[Test]
+    public function the_list_shows_20_trips_for_each_page(): void
+    {
+        $rider = User::factory()->create();
+        $city = City::factory()->create();
+        $trips = Trip::factory()->cancelled()->count(21)->for($rider, 'rider')->for($city)->create();
+        $token = $this->tokenFor($rider, Channel::UserApp);
+
+        $this->withToken($token)
+            ->getJson(route('trips.index'))
+            ->assertOk()
+            ->assertJsonCount(20, 'data')
+            ->assertJsonPath('data.0.id', $trips->last()->id)
+            ->assertJsonPath('meta.pagination.total', 21)
+            ->assertJsonPath('meta.pagination.per_page', 20)
+            ->assertJsonPath('meta.pagination.total_pages', 2);
+
+        $this->withToken($token)
+            ->getJson(route('trips.index', ['page' => 2]))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $trips->first()->id)
+            ->assertJsonPath('meta.pagination.current_page', 2);
+    }
+
+    #[Test]
+    public function the_list_runs_the_same_number_of_queries_for_one_trip_and_for_six(): void
+    {
+        $rider = User::factory()->create();
+        Trip::factory()->paid()->for($rider, 'rider')->create();
+        $token = $this->tokenFor($rider, Channel::UserApp);
+
+        $queriesForOneTrip = $this->countQueries(fn () => $this->withToken($token)->getJson(route('trips.index'))->assertJsonCount(1, 'data'));
+
+        Trip::factory()->paid()->count(5)->for($rider, 'rider')->create();
+        $token = $this->tokenFor($rider, Channel::UserApp);
+
+        $queriesForSixTrips = $this->countQueries(fn () => $this->withToken($token)->getJson(route('trips.index'))->assertJsonCount(6, 'data'));
+
+        $this->assertSame($queriesForOneTrip, $queriesForSixTrips);
+    }
+
+    #[Test]
+    public function a_guest_listing_trips_is_unauthenticated(): void
+    {
+        $this->getJson(route('trips.index'))->assertUnauthorized();
+    }
+
+    #[Test]
+    #[TestWith([Channel::DriverApp, Role::Driver])]
+    #[TestWith([Channel::AdminPanel, Role::Admin])]
+    public function a_driver_app_or_admin_panel_token_listing_trips_is_forbidden(Channel $channel, Role $role): void
+    {
+        $this->withToken($this->tokenFor($this->userWithRole($role), $channel))
+            ->getJson(route('trips.index'))
+            ->assertForbidden();
+    }
+
     /**
      * The view adds the driver include, empty until the match; the request has no include.
      */
@@ -661,6 +770,17 @@ class TripsControllerTest extends TestCase
         $this->withToken($this->tokenFor($user, $channel))
             ->getJson(route('trips.show', $trip))
             ->assertForbidden();
+    }
+
+    private function countQueries(callable $callback): int
+    {
+        $this->startNextRequest();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $callback();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
     }
 
     /**
