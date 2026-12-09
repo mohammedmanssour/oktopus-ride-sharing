@@ -431,7 +431,7 @@ The template supplies user registration and user login. This phase adds what the
 
 Two rules apply from the first step of this phase.
 
-- **Idempotency key.** Every request to the payment provider carries an idempotency key. The key comes from the payment row and the request: `payment-{id}-authorize`, `payment-{id}-pay` or `payment-{id}-cancel`. The app writes the row before the call, so a retry sends the same key and the provider moves the money once.
+- **Idempotency key.** Every request to the payment provider carries an idempotency key. The key comes from the payment row and the request: `payment-{id}-authorize`, `payment-{id}-pay` or `payment-{id}-release`. The app writes the row before the call, so a retry sends the same key and the provider moves the money once.
 - **Payments and refunds.** Every payment of a trip is one row in `payments`, and every refund of a payment is one row in `refunds` (ADR 0010). A payment has the trip, the billing profile, the payment method, the amount, a status and the provider's id. It has no type: the status is pending, authorized, succeeded, released or failed, and the trip's sequence says the rest. A trip can have more than one payment. A trip is fully paid when its succeeded payments cover its final fare.
 
 #### Step 19: Charge at completion
@@ -440,7 +440,7 @@ Two rules apply from the first step of this phase.
 - Depends on: 17, 14.
 - Build:
   - The `payments` and `refunds` tables, and the idempotency key rule above.
-  - `Billing::payments()` with three requests: authorize, pay and cancel. `pay` captures an authorized payment, and charges the card for any other payment.
+  - `Billing::payments()` with three requests: authorize, pay and release. `pay` captures an authorized payment, and charges the card for any other payment.
   - When the driver completes a trip, the app charges the final fare to the rider's default payment method. The charge runs inside the completion request, after the completion is saved (`ChargeTrip`, then `CollectPayment`).
   - The rider views the payment status of a trip: `is_fully_paid` and `is_partially_paid` on every trip answer, and the list of payments on the rider's view of one trip.
   - The question "may this rider request a trip?" has four rules, in this order: no open trip, no open trip as a driver, a default payment method, and no completed trip that is not fully paid (`RiderMayRequestTripValidator`). Each rule has its own error.

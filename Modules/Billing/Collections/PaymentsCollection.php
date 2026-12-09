@@ -25,6 +25,14 @@ class PaymentsCollection extends Collection
     }
 
     /**
+     * The payments with money reserved on the rider's card and not taken yet.
+     */
+    public function authorized(): static
+    {
+        return $this->filter(fn (Payment $payment): bool => $payment->status === PaymentStatus::Authorized);
+    }
+
+    /**
      * The payments with no answer from the provider yet.
      */
     public function pending(): static

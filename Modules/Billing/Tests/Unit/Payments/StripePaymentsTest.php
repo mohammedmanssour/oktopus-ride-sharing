@@ -285,10 +285,10 @@ class StripePaymentsTest extends TestCase
         $stripe = $this->fakeStripe();
         $stripe->paymentIntents->shouldReceive('cancel')
             ->once()
-            ->with('pi_3QxTestPaymentIntent', [], ['idempotency_key' => "payment-{$payment->id}-cancel"])
+            ->with('pi_3QxTestPaymentIntent', [], ['idempotency_key' => "payment-{$payment->id}-release"])
             ->andReturn(PaymentIntent::constructFrom([...$this->fixture('payment-intent'), 'status' => 'canceled']));
 
-        (new StripePayments)->cancel($payment);
+        (new StripePayments)->release($payment);
     }
 
     #[Test]
@@ -300,7 +300,7 @@ class StripePaymentsTest extends TestCase
             ->once()
             ->andThrow(InvalidRequestException::factory('This PaymentIntent could not be cancelled.', 400, stripeCode: 'payment_intent_unexpected_state'));
 
-        $refusal = $this->refusalOf(fn () => (new StripePayments)->cancel($payment));
+        $refusal = $this->refusalOf(fn () => (new StripePayments)->release($payment));
 
         $this->assertSame('payment_intent_unexpected_state', $refusal->failureCode);
     }
@@ -314,7 +314,7 @@ class StripePaymentsTest extends TestCase
 
         $this->expectException(PaymentProviderUnavailableException::class);
 
-        (new StripePayments)->cancel($payment);
+        (new StripePayments)->release($payment);
     }
 
     /**

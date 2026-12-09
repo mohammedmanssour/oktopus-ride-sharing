@@ -9,7 +9,7 @@ use Modules\Billing\Exceptions\PaymentRefusedException;
 use Modules\Billing\Models\Payment;
 
 /**
- * Payments with no outside service: every authorization, payment and cancel succeeds, unless a test says
+ * Payments with no outside service: every authorization, payment and release succeeds, unless a test says
  * otherwise.
  *
  * The fake remembers the result of each idempotency key, as the provider does: a key it sees again gets its
@@ -26,7 +26,7 @@ class FakePayments implements PaymentsService
     /**
      * @var array<string, list<array{payment: int, amount: string, currency: string}>> the requests that did their work, for each kind
      */
-    private array $done = ['authorize' => [], 'pay' => [], 'cancel' => []];
+    private array $done = ['authorize' => [], 'pay' => [], 'release' => []];
 
     private int $calls = 0;
 
@@ -44,9 +44,9 @@ class FakePayments implements PaymentsService
         return $this->answer($payment, 'pay');
     }
 
-    public function cancel(Payment $payment): void
+    public function release(Payment $payment): void
     {
-        $this->answer($payment, 'cancel');
+        $this->answer($payment, 'release');
     }
 
     /**
@@ -149,8 +149,8 @@ class FakePayments implements PaymentsService
      *
      * @return list<array{payment: int, amount: string, currency: string}>
      */
-    public function cancelled(): array
+    public function released(): array
     {
-        return $this->done['cancel'];
+        return $this->done['release'];
     }
 }

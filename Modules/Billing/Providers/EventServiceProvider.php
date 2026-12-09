@@ -6,7 +6,9 @@ use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
 use Laravel\Cashier\Events\WebhookReceived;
 use Modules\Billing\Listeners\CreateBillingProfileForNewUser;
+use Modules\Billing\Listeners\ReleaseAuthorizedPaymentListener;
 use Modules\Billing\Listeners\SyncStripePaymentMethods;
+use Modules\Trips\Events\TripCancelled;
 
 class EventServiceProvider extends ServiceProvider
 {
@@ -16,6 +18,7 @@ class EventServiceProvider extends ServiceProvider
     protected $listen = [
         Registered::class => [CreateBillingProfileForNewUser::class],
         WebhookReceived::class => [SyncStripePaymentMethods::class],
+        TripCancelled::class => [ReleaseAuthorizedPaymentListener::class],
     ];
 
     /**

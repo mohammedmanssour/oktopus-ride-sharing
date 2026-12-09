@@ -35,12 +35,12 @@ class FakePaymentsTest extends TestCase
         $providerReferenceId = $fake->authorize($authorized);
         $fake->pay($paid);
         $authorized->provider_reference_id = $providerReferenceId;
-        $fake->cancel($authorized);
+        $fake->release($authorized);
 
         $this->assertStringStartsWith('pi_fake_', $providerReferenceId);
         $this->assertSame([$authorized->id], array_column($fake->authorized(), 'payment'));
         $this->assertSame([$paid->id], array_column($fake->paid(), 'payment'));
-        $this->assertSame([$authorized->id], array_column($fake->cancelled(), 'payment'));
+        $this->assertSame([$authorized->id], array_column($fake->released(), 'payment'));
         $this->assertSame($paid->amount->getAmount(), $fake->paid()[0]['amount']);
         $this->assertSame($paid->currency, $fake->paid()[0]['currency']);
     }

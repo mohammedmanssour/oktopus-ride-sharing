@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Modules\Billing\Actions\CancelPayment;
+use Modules\Billing\Actions\ReleaseAuthorizedPayment;
 use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
@@ -314,7 +314,7 @@ class MatchTripTest extends TestCase
 
         $payment = Payment::query()->sole();
         $this->assertSame(PaymentStatus::Released, $payment->status);
-        $this->assertSame([$payment->id], array_column($provider->cancelled(), 'payment'));
+        $this->assertSame([$payment->id], array_column($provider->released(), 'payment'));
     }
 
     #[Test]
@@ -339,7 +339,7 @@ class MatchTripTest extends TestCase
         $driver = $this->onlineDriver();
         $trip = $this->requestedTrip();
         ChangeDriverStatus::shouldRun()->andThrow(new ParallelStatusChangeException);
-        CancelPayment::shouldRun()->once()->andThrow(new RuntimeException('The cancel broke.'));
+        ReleaseAuthorizedPayment::shouldRun()->once()->andThrow(new RuntimeException('The release broke.'));
 
         $this->assertRefused(ParallelStatusChangeException::class, $driver, $trip, statusRows: 1);
     }

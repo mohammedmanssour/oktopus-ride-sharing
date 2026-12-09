@@ -2,7 +2,7 @@
 
 Billing keeps money in two tables: `payments` (one row for each payment of a trip) and `refunds` (one row for each refund of a payment). A payment has a status and no type: `pending`, `authorized`, `succeeded`, `released` or `failed`. The trip's own sequence says what a payment is: the accept authorizes, the completion takes the money, the cancellation gives an authorization back. A trip is fully paid when its succeeded payments cover its final fare; the trip stores no payment status of its own.
 
-The app writes the payment row first, as pending, and then asks the payment provider, outside any database transaction. Every request carries the idempotency key `payment-{id}-{request}` (`authorize`, `pay` or `cancel`), so a retry of the same payment moves money once. A clear refusal makes the payment failed. A timeout, or any answer that is not final, leaves it pending: the app does not know the result. The completion of a trip never depends on the payment result.
+The app writes the payment row first, as pending, and then asks the payment provider, outside any database transaction. Every request carries the idempotency key `payment-{id}-{request}` (`authorize`, `pay` or `release`), so a retry of the same payment moves money once. A clear refusal makes the payment failed. A timeout, or any answer that is not final, leaves it pending: the app does not know the result. The completion of a trip never depends on the payment result.
 
 ## Considered Options
 

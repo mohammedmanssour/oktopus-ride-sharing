@@ -11,10 +11,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Modules\Billing\Actions\AuthorizePayment;
 use Modules\Billing\Actions\CollectPayment;
+use Modules\Billing\Actions\ReleaseAuthorizedPayment;
 use Modules\Billing\Collections\PaymentsCollection;
 use Modules\Billing\database\factories\PaymentFactory;
 use Modules\Billing\Enums\PaymentStatus;
 use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
+use Modules\Billing\Exceptions\PaymentNotAuthorizedException;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
 use Modules\Billing\Transformers\PaymentTransformer;
 use Modules\Shared\Casts\Money as MoneyCast;
@@ -106,7 +108,7 @@ class Payment extends Model
     }
 
     /**
-     * The key of one request to the payment provider for this payment: `authorize`, `pay` or `cancel`. The
+     * The key of one request to the payment provider for this payment: `authorize`, `pay` or `release`. The
      * provider runs a request with the same key once.
      */
     public function idempotencyKey(string $request): string
@@ -132,6 +134,17 @@ class Payment extends Model
     public function charge(): static
     {
         return CollectPayment::make()->handle($this);
+    }
+
+    /**
+     * Asks the payment provider to give the authorized amount back, and marks the payment released. It throws
+     * no error of the provider.
+     *
+     * @throws PaymentNotAuthorizedException when the payment is not authorized
+     */
+    public function release(): static
+    {
+        return ReleaseAuthorizedPayment::make()->handle($this);
     }
 
     /**

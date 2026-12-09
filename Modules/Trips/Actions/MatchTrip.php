@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
 use Modules\Billing\Actions\AuthorizeTrip;
-use Modules\Billing\Actions\CancelPayment;
 use Modules\Billing\Exceptions\PaymentAuthorizationRefusedException;
 use Modules\Billing\Exceptions\PaymentMethodRequiredException;
 use Modules\Billing\Exceptions\PaymentProviderUnavailableException;
@@ -33,7 +32,7 @@ use Throwable;
  * After the checks and before the transaction, Billing reserves the estimate on the rider's payment method
  * (AuthorizeTrip): a match never exists without an authorization. When the authorization fails, the trip stays
  * requested and the driver stays online. When the match fails after it, as for a driver who loses the race,
- * the authorization is given back (CancelPayment).
+ * the authorization is given back (ReleaseAuthorizedPayment).
  *
  * The checks run in this order: the trip is requested (else the same not-found error as a missing trip,
  * so the answer does not tell whether it exists); the driver is not its rider; the driver has no open trip
@@ -83,7 +82,7 @@ class MatchTrip
                 return $trip->setRelation('driver', $driver);
             });
         } catch (Throwable $exception) {
-            rescue(fn () => CancelPayment::make()->handle($payment));
+            rescue(fn () => $payment->release());
 
             throw $exception;
         }

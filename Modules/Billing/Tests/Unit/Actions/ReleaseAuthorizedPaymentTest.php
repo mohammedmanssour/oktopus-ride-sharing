@@ -3,8 +3,9 @@
 namespace Modules\Billing\Tests\Unit\Actions;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Modules\Billing\Actions\CancelPayment;
+use Modules\Billing\Actions\ReleaseAuthorizedPayment;
 use Modules\Billing\Enums\PaymentStatus;
+use Modules\Billing\Exceptions\PaymentNotAuthorizedException;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Payments\FakePayments;
 use Modules\Billing\Tests\Support\FakesPaymentProvider;
@@ -12,7 +13,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
-class CancelPaymentTest extends TestCase
+class ReleaseAuthorizedPaymentTest extends TestCase
 {
     use FakesPaymentProvider,
         RefreshDatabase;
@@ -32,11 +33,11 @@ class CancelPaymentTest extends TestCase
         $payment = Payment::factory()->authorized()->create();
         $providerReferenceId = $payment->provider_reference_id;
 
-        CancelPayment::make()->handle($payment);
+        ReleaseAuthorizedPayment::make()->handle($payment);
 
         $this->assertSame(PaymentStatus::Released, $payment->fresh()->status);
         $this->assertSame($providerReferenceId, $payment->fresh()->provider_reference_id);
-        $this->assertSame([$payment->id], array_column($this->provider->cancelled(), 'payment'));
+        $this->assertSame([$payment->id], array_column($this->provider->released(), 'payment'));
     }
 
     #[Test]
@@ -45,7 +46,7 @@ class CancelPaymentTest extends TestCase
         $payment = Payment::factory()->authorized()->create();
         $this->provider->declines('payment_intent_unexpected_state');
 
-        CancelPayment::make()->handle($payment);
+        ReleaseAuthorizedPayment::make()->handle($payment);
 
         $this->assertSame(PaymentStatus::Authorized, $payment->fresh()->status);
     }
@@ -56,12 +57,12 @@ class CancelPaymentTest extends TestCase
         $payment = Payment::factory()->authorized()->create();
         $this->provider->timesOut();
 
-        CancelPayment::make()->handle($payment);
+        ReleaseAuthorizedPayment::make()->handle($payment);
         $this->assertSame(PaymentStatus::Authorized, $payment->fresh()->status);
 
-        CancelPayment::make()->handle($payment);
+        ReleaseAuthorizedPayment::make()->handle($payment);
         $this->assertSame(PaymentStatus::Released, $payment->fresh()->status);
-        $this->assertCount(1, $this->provider->cancelled());
+        $this->assertCount(1, $this->provider->released());
     }
 
     #[Test]
@@ -70,13 +71,16 @@ class CancelPaymentTest extends TestCase
     #[TestWith([PaymentStatus::Succeeded])]
     #[TestWith([PaymentStatus::Released])]
     #[TestWith([PaymentStatus::Failed])]
-    public function a_payment_that_is_not_authorized_stays_as_it_is_and_the_provider_is_not_called(PaymentStatus $status): void
+    public function a_payment_that_is_not_authorized_throws_stays_as_it_is_and_the_provider_is_not_called(PaymentStatus $status): void
     {
         $payment = Payment::factory()->create(['status' => $status]);
 
-        CancelPayment::make()->handle($payment);
-
-        $this->assertSame($status, $payment->fresh()->status);
-        $this->assertSame(0, $this->provider->callCount());
+        try {
+            ReleaseAuthorizedPayment::make()->handle($payment);
+            $this->fail('A payment that is not authorized was released.');
+        } catch (PaymentNotAuthorizedException) {
+            $this->assertSame($status, $payment->fresh()->status);
+            $this->assertSame(0, $this->provider->callCount());
+        }
     }
 }

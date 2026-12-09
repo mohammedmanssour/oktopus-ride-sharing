@@ -15,7 +15,7 @@ use Stripe\PaymentIntent;
 /**
  * Payments at Stripe: one PaymentIntent for each payment, confirmed at once and off-session, because the
  * rider is not in the user app when a driver accepts or when the trip completes. An authorization is a
- * PaymentIntent with manual capture; the payment of an authorized payment captures it, and the cancel
+ * PaymentIntent with manual capture; the payment of an authorized payment captures it, and the release
  * cancels it. The idempotency key goes in Stripe's `Idempotency-Key` header.
  *
  * It calls the Stripe client directly, not Cashier's `charge()`: Cashier turns a payment that needs an
@@ -52,11 +52,11 @@ class StripePayments implements PaymentsService
         return $this->createPaymentIntent($payment, 'pay', null, PaymentIntent::STATUS_SUCCEEDED);
     }
 
-    public function cancel(Payment $payment): void
+    public function release(Payment $payment): void
     {
         try {
             $intent = Cashier::stripe()->paymentIntents->cancel($payment->provider_reference_id, [], [
-                'idempotency_key' => $payment->idempotencyKey('cancel'),
+                'idempotency_key' => $payment->idempotencyKey('release'),
             ]);
         } catch (ApiErrorException $exception) {
             throw $this->refusedWhenTheAuthorizationIsGone($exception, $payment);

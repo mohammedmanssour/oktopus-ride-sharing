@@ -44,5 +44,5 @@ interface PaymentsService
      * @throws PaymentRefusedException on a clear refusal: the payment is paid, or the provider already dropped it
      * @throws PaymentProviderUnavailableException when the provider gave no final answer: the authorization may be cancelled
      */
-    public function cancel(Payment $payment): void;
+    public function release(Payment $payment): void;
 }
